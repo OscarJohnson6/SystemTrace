@@ -67,25 +67,43 @@
           <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
           <SelectableTextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
         </StackPanel>
-        <CheckBox Grid.Column="1" Content="Show resolved" Margin="0,0,16,0" VerticalAlignment="Center"
+        <CheckBox Grid.Column="1" Content="Show resolved and ignored" Margin="0,0,16,0" VerticalAlignment="Center"
                   IsChecked="{Binding ShowResolved}" />
+
+        <!-- Time window: the preset list, or (after picking "Custom range...") start and end dates with pop-up calendars. -->
         <ComboBox Grid.Column="2" Margin="0,0,8,0" VerticalAlignment="Center" MinWidth="150"
                   ItemsSource="{Binding WindowOptions}"
                   SelectedItem="{Binding SelectedWindow}"
-                  IsEnabled="{Binding !IsBusy}">
+                  IsEnabled="{Binding !IsBusy}"
+                  IsVisible="{Binding IsPresetRange}">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="vm:WindowOption">
               <TextBlock Text="{Binding Label}" />
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center"
+                    IsVisible="{Binding IsCustomRange}">
+          <TextBlock Text="Start:" VerticalAlignment="Center" />
+          <CalendarDatePicker SelectedDate="{Binding CustomStart}" Width="140" />
+          <TextBlock Text="End:" VerticalAlignment="Center" Margin="6,0,0,0" />
+          <CalendarDatePicker SelectedDate="{Binding CustomEnd}" Width="140" />
+          <Button Content="Apply" Classes="accent" Command="{Binding ApplyCustomRangeCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Content="Presets" Command="{Binding UsePresetRangesCommand}" ToolTip.Tip="Back to 7, 30, 90 days and all history" />
+          <TextBlock Classes="critical" Text="{Binding RangeError}" VerticalAlignment="Center"
+                     IsVisible="{Binding RangeError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
         <Button Grid.Column="3" VerticalAlignment="Center" Content="Refresh" Command="{Binding RefreshCommand}" />
       </Grid>
 
-      <!-- Footer: what the app is doing, and where the history lives. -->
-      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="10" Margin="0,12,0,0">
-        <ProgressBar IsIndeterminate="True" Width="120" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" />
-        <SelectableTextBlock Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" />
+      <!-- Footer: what the app is doing, where the history lives, and managing that data. -->
+      <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,12,0,0">
+        <SelectableTextBlock Classes="critical" Text="{Binding StorageNotice}" TextWrapping="Wrap" IsVisible="{Binding HasStorageNotice}" />
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <ProgressBar IsIndeterminate="True" Width="120" Margin="0,0,10,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" />
+          <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button Grid.Column="2" Classes="small" Content="Manage data..." Command="{Binding OpenWipeCommand}" Margin="10,0,0,0" />
+        </Grid>
       </StackPanel>
 
       <TabControl SelectedIndex="{Binding SelectedTab}" Padding="0,8,0,0">
@@ -138,26 +156,39 @@
                         <StackPanel Grid.Column="1">
                           <SelectableTextBlock Text="{Binding Title}" TextWrapping="Wrap" />
                           <SelectableTextBlock Classes="critical" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsRecurred}" />
-                          <SelectableTextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsResolved}" />
-                          <!-- With more than two occurrences, the First/Last columns can't show them all: list every date on demand. -->
-                          <Expander Header="{Binding DateListHeader}" IsVisible="{Binding HasDateList}"
-                                    Margin="0,4,0,0" Padding="12,6" HorizontalAlignment="Stretch">
-                            <ItemsControl ItemsSource="{Binding Dates}">
-                              <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="x:String">
-                                  <SelectableTextBlock Classes="mono" Text="{Binding}" Margin="0,1" />
-                                </DataTemplate>
-                              </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                          </Expander>
+                          <SelectableTextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsSettled}" />
                         </StackPanel>
                         <SelectableTextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
-                        <SelectableTextBlock Grid.Column="3" Classes="muted" Text="{Binding Span}" Margin="16,0,0,0" />
+                        <SelectableTextBlock Grid.Column="3" Classes="muted" Text="{Binding Span}" Margin="16,0,0,0" IsVisible="{Binding HasNoDateList}" />
+                        <!-- More than two occurrences: the dates themselves are a button that opens the full list. -->
+                        <Button Grid.Column="3" Classes="dates" Margin="16,0,0,0" IsVisible="{Binding HasDateList}"
+                                ToolTip.Tip="{Binding DateListHeader}">
+                          <TextBlock Text="{Binding Span}" />
+                          <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedLeft">
+                              <StackPanel Spacing="2">
+                                <TextBlock Classes="columnHeader" Text="{Binding DateListHeader}" Margin="0,0,0,4" />
+                                <ItemsControl ItemsSource="{Binding Dates}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                      <SelectableTextBlock Classes="mono" Text="{Binding}" Margin="0,1" />
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </Flyout>
+                          </Button.Flyout>
+                        </Button>
                         <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Top">
-                          <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}"
+                          <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch"
+                                  ToolTip.Tip="Fixed it: hide older occurrences, and flag it RECURRED if it happens again."
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}"
                                   CommandParameter="{Binding}" />
-                          <Button Classes="small" Content="Unresolve" IsVisible="{Binding CanUnresolve}"
+                          <Button Classes="small" Content="Ignore" IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch" Margin="0,2,0,0"
+                                  ToolTip.Tip="Known and harmless: hide it for good. Still collected and charted, never flagged."
+                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).IgnoreCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Classes="small" Content="{Binding UndoLabel}" IsVisible="{Binding CanUnresolve}" HorizontalAlignment="Stretch"
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}"
                                   CommandParameter="{Binding}" />
                         </StackPanel>
@@ -235,6 +266,33 @@
               </StackPanel>
             </Border>
 
+            <!-- Hardware tests: results of Windows Memory Diagnostic, passed or failed. -->
+            <Border Classes="card" IsVisible="{Binding HasHardwareTests}">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Hardware tests" />
+                <ItemsControl ItemsSource="{Binding HardwareTests}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TestItem">
+                      <Grid ColumnDefinitions="140,*" Margin="0,3">
+                        <SelectableTextBlock Classes="muted" Text="{Binding When}" />
+                        <StackPanel Grid.Column="1">
+                          <!-- WrapPanel: a long outcome ("Stopped after finding errors") moves to its own line instead of being cut off. -->
+                          <WrapPanel>
+                            <SelectableTextBlock Text="{Binding Name}" Margin="0,0,6,0" />
+                            <SelectableTextBlock Classes="critical" Text="{Binding Outcome}" IsVisible="{Binding FoundErrors}" />
+                            <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Outcome}" IsVisible="{Binding !FoundErrors}" />
+                          </WrapPanel>
+                          <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="muted" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="A failed test is the hardware reporting its own fault. Windows Memory Diagnostic doesn't say which module; test modules one at a time to find it." />
+              </StackPanel>
+            </Border>
+
             <!-- Notes: record changes (BIOS settings, hardware, drivers) to compare stability around them. -->
             <Border Classes="card">
               <StackPanel Spacing="8">
@@ -249,18 +307,22 @@
                 <SelectableTextBlock Classes="critical" Text="{Binding NoteError}" TextWrapping="Wrap"
                                      IsVisible="{Binding NoteError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <!-- All three columns use the same font, so their text shares one baseline; the
-                     earlier fixed-width date sat lower than the note beside it. -->
-                <ItemsControl ItemsSource="{Binding Notes}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:NoteItem">
-                      <Grid ColumnDefinitions="44,140,*" Margin="0,3">
-                        <SelectableTextBlock Classes="muted" Text="{Binding Id}" />
-                        <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding When}" />
-                        <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                     earlier fixed-width date sat lower than the note beside it.
+                     The list scrolls inside its own box once it's taller than MaxHeight, so many notes
+                     don't push the rest of the column down. -->
+                <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding Notes}" Margin="0,0,12,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:NoteItem">
+                        <Grid ColumnDefinitions="44,140,*" Margin="0,3">
+                          <SelectableTextBlock Classes="muted" Text="{Binding Id}" />
+                          <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding When}" />
+                          <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
               </StackPanel>
             </Border>
 
@@ -285,10 +347,15 @@
                         </StackPanel>
                         <SelectableTextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
                         <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Top">
-                          <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}"
+                          <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch"
+                                  ToolTip.Tip="Fixed it: hide older occurrences, and flag it RECURRED if it happens again."
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}"
                                   CommandParameter="{Binding}" />
-                          <Button Classes="small" Content="Unresolve" IsVisible="{Binding CanUnresolve}"
+                          <Button Classes="small" Content="Ignore" IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch" Margin="0,2,0,0"
+                                  ToolTip.Tip="Known and harmless: hide it for good. Still collected and charted, never flagged."
+                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).IgnoreCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Classes="small" Content="{Binding UndoLabel}" IsVisible="{Binding CanUnresolve}" HorizontalAlignment="Stretch"
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}"
                                   CommandParameter="{Binding}" />
                         </StackPanel>
@@ -392,6 +459,31 @@
       </TabItem>
       </TabControl>
     </DockPanel>
+
+    <!-- Manage data dialog: clear resolutions, or delete everything. Each option says exactly what it removes. -->
+    <Border Background="#80000000" IsVisible="{Binding IsWipeOpen}">
+      <Border Classes="card" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="heading" Text="Manage SystemTrace data" Margin="0" />
+          <StackPanel Spacing="4">
+            <TextBlock FontWeight="SemiBold" Text="Clear all resolutions and ignores" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Every finding becomes active again. Collected events, recordings, snapshots and notes are kept." />
+            <Button Content="Clear resolutions and ignores" Command="{Binding ClearResolutionsCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+          </StackPanel>
+          <Border Height="1" Background="{DynamicResource CardBorderBrush}" />
+          <StackPanel Spacing="4">
+            <TextBlock FontWeight="SemiBold" Text="Delete all SystemTrace data" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Closes SystemTrace and permanently deletes its history database: every collected event, recording, snapshot, note and resolution. This can't be undone. Events still in the Windows logs can be collected again; recordings can't." />
+            <SelectableTextBlock Classes="mono muted" FontSize="12" Text="{Binding HistoryPath}" TextWrapping="Wrap" />
+            <Button Content="Close and delete all data" Command="{Binding DeleteAllDataCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
+                    Foreground="{DynamicResource CriticalBrush}" />
+          </StackPanel>
+          <Button Content="Cancel" Command="{Binding CancelWipeCommand}" HorizontalAlignment="Right" />
+        </StackPanel>
+      </Border>
+    </Border>
 
     <!-- Resolve dialog: drawn over everything, with a dimmed backdrop, while a finding is being resolved. -->
     <Border Background="#80000000" IsVisible="{Binding IsResolveOpen}">

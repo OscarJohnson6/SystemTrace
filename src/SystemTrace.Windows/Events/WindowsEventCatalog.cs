@@ -27,6 +27,8 @@ internal static class WindowsEventCatalog
         new("Display", SystemChannel, [4101], EventKind.DisplayDriverRecovery),
         new("Microsoft-Windows-WindowsUpdateClient", SystemChannel, [20], EventKind.UpdateFailure),
         new("Service Control Manager", SystemChannel, [7000, 7031], EventKind.ServiceFailure),
+        // 1101 passed, 1102 failed, 1103 aborted. (1201/1202 only repeat pass/fail without the details.)
+        new("Microsoft-Windows-MemoryDiagnostics-Results", SystemChannel, [1101, 1102, 1103], EventKind.HardwareTest),
         new("Application Error", ApplicationChannel, [1000], EventKind.ApplicationCrash),
         new("Microsoft-Windows-Kernel-EventTracing", KernelEventTracingChannel, [2], EventKind.TracingSessionFailure),
     ];
@@ -35,6 +37,17 @@ internal static class WindowsEventCatalog
         Entries
             .SelectMany(e => e.EventIds.Select(id => (Key: (e.Provider, e.Channel, id), e.Kind)))
             .ToDictionary(x => x.Key, x => x.Kind);
+
+    /// <summary>
+    /// Bump when <see cref="WindowsEventInterpreter"/> extracts fields differently, so stored history is re-interpreted.
+    /// </summary>
+    private const int InterpreterVersion = 2;
+
+    /// <summary>A fingerprint of the catalog entries and interpreter version; changes whenever either does.</summary>
+    public static string Version { get; } = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(
+            string.Join(";", Entries.Select(e => $"{e.Provider}|{e.Channel}|{string.Join(',', e.EventIds)}|{e.Kind}"))
+            + $";interpreter={InterpreterVersion}")))[..12];
 
     public static IEnumerable<string> Channels => Entries.Select(e => e.Channel).Distinct(StringComparer.Ordinal);
 

@@ -6,6 +6,8 @@ namespace SystemTrace.Services;
 
 public static class HistorySync
 {
+    public const string CatalogVersionSetting = "event_catalog_version";
+
     // Records can be written slightly out of order (the bugcheck report arrives minutes after boot),
     // so resume a little before the newest stored event; already stored events are ignored on import.
     private static readonly TimeSpan Overlap = TimeSpan.FromHours(1);
@@ -15,11 +17,26 @@ public static class HistorySync
     /// the logs still hold; later runs only collect what is new. Events already rotated out of the
     /// Windows logs stay available from the history.
     /// </summary>
+    /// <remarks>
+    /// If the event catalog changed since the history was last collected (a new event type, or better
+    /// parsing), everything is collected again once. Otherwise an event type added later would only
+    /// be collected from then on, missing what the logs already hold, such as an earlier memory test.
+    /// </remarks>
     public static async Task<(int Added, IReadOnlyList<EventSourceResult> Sources)> SyncAsync(
         HistoryStore store, IEventLogProvider provider, CancellationToken cancellationToken)
     {
-        var from = store.GetLatestEventTime() - Overlap;
+        var catalogChanged = store.GetSetting(CatalogVersionSetting) != provider.CatalogVersion;
+        var from = catalogChanged ? null : store.GetLatestEventTime() - Overlap;
+
         var collection = await provider.CollectAsync(from, cancellationToken);
-        return (store.ImportEvents(collection.Events), collection.Sources);
+        var added = store.ImportEvents(collection.Events);
+
+        // Only recorded once every log was read, so a failed read is retried in full next time.
+        if (catalogChanged && collection.Sources.All(s => s.Status is EventSourceStatus.Read or EventSourceStatus.NotFound))
+        {
+            store.SetSetting(CatalogVersionSetting, provider.CatalogVersion);
+        }
+
+        return (added, collection.Sources);
     }
 }

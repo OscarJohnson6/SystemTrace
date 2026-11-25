@@ -11,7 +11,11 @@ public sealed record EventOverview(
     IReadOnlyList<EventSourceResult> Sources,
     IReadOnlyList<DiagnosticEvent> Events,
     EventAnalysis Analysis,
-    IReadOnlyList<Finding> Findings);
+    IReadOnlyList<Finding> Findings)
+{
+    /// <summary>End of the window; null means up to now.</summary>
+    public DateTimeOffset? Until { get; init; }
+}
 
 public static class EventOverviewLoader
 {
@@ -20,7 +24,9 @@ public static class EventOverviewLoader
     /// the GUI both go through here, so they always show the same findings.
     /// </summary>
     /// <returns>Null where event collection is not implemented for this platform.</returns>
-    public static async Task<EventOverview?> LoadAsync(HistoryStore store, DateTimeOffset? since, CancellationToken cancellationToken = default)
+    /// <param name="until">End of the window for a custom range; null means up to now.</param>
+    public static async Task<EventOverview?> LoadAsync(
+        HistoryStore store, DateTimeOffset? since, DateTimeOffset? until = null, CancellationToken cancellationToken = default)
     {
         if (PlatformServices.CreateEventLogProvider() is not { } provider)
         {
@@ -31,8 +37,12 @@ public static class EventOverviewLoader
 
         // Analyze the history, not just what the logs still hold: older events survive log rotation there.
         var events = store.GetEvents(since);
+        if (until is { } end)
+        {
+            events = events.Where(e => e.Timestamp <= end).ToList();
+        }
         var analysis = EventAnalyzer.Analyze(events);
         var findings = FindingReview.Review(analysis, events, store.GetResolutions());
-        return new EventOverview(since, sources, events, analysis, findings);
+        return new EventOverview(since, sources, events, analysis, findings) { Until = until };
     }
 }

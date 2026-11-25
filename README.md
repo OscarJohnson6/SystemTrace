@@ -23,6 +23,9 @@ rather than guessed.
 >   so history outlives Windows' log rotation; `config` saves a snapshot whenever the configuration changes.
 > - `systemtrace resolve <id> [--at 2026-11-08] [--note "Replaced PSU"]`: mark a finding as dealt with. Its
 >   older occurrences are hidden; if it happens again afterwards it is flagged **RECURRED**. `unresolve` undoes it.
+> - `systemtrace ignore <id>`: hide known, harmless noise for good (unlike resolve, never flagged RECURRED).
+> - Windows Memory Diagnostic results are collected; a test that found errors is a finding of its own.
+> - `systemtrace wipe [--everything] --yes`: clear all resolutions and ignores, or delete all SystemTrace data.
 > - `systemtrace note add "Disabled XMP" [--at ...]` and `systemtrace compare <note-or-date>`: record changes and
 >   compare findings and configuration before and after them.
 > - `systemtrace history`: what the database holds.

@@ -135,6 +135,81 @@ public sealed class HistoryStoreTests : IDisposable
         Assert.Equal(1, store.CountSamples());
     }
 
+    [Fact]
+    public void ReimportingUpdatesInterpretedFieldsWithoutDuplicating()
+    {
+        using var store = HistoryStore.Open(DatabasePath);
+        var original = Event(Time, recordId: 7);
+        store.ImportEvents([original]);
+
+        var test = new HardwareTestResult("Windows Memory Diagnostic", TestOutcome.Failed, 1, "12 passes, 1 bad page");
+        Assert.Equal(0, store.ImportEvents([original with { Subject = "better subject", Test = test }]));
+
+        var stored = Assert.Single(store.GetEvents());
+        Assert.Equal("better subject", stored.Subject);
+        Assert.Equal(test, stored.Test);
+    }
+
+    [Fact]
+    public void IgnoreIsStoredAsADifferentKindOfResolution()
+    {
+        using var store = HistoryStore.Open(DatabasePath);
+        store.SetResolution(new FindingResolution("event:x", Time, "noise") { Kind = ResolutionKind.Ignored });
+        store.SetResolution(new FindingResolution("crash:y", Time, null));
+
+        var resolutions = store.GetResolutions();
+        Assert.Equal(ResolutionKind.Ignored, resolutions["event:x"].Kind);
+        Assert.Equal(ResolutionKind.Resolved, resolutions["crash:y"].Kind);
+
+        Assert.Equal(2, store.ClearResolutions());
+        Assert.Empty(store.GetResolutions());
+    }
+
+    [Fact]
+    public void SettingsCanBeReadAndReplaced()
+    {
+        using var store = HistoryStore.Open(DatabasePath);
+        Assert.Null(store.GetSetting("event_catalog_version"));
+
+        store.SetSetting("event_catalog_version", "a");
+        store.SetSetting("event_catalog_version", "b");
+
+        Assert.Equal("b", store.GetSetting("event_catalog_version"));
+    }
+
+    [Fact]
+    public void DeleteDatabaseRemovesTheFileItsSideFilesAndTheEmptyFolder()
+    {
+        var folder = Path.Combine(_folder, "SystemTrace");
+        var path = Path.Combine(folder, "history.db");
+        using (var store = HistoryStore.Open(path))
+        {
+            store.AddNote(Time, "note");
+        }
+
+        var deleted = HistoryStore.DeleteDatabase(path);
+
+        Assert.Contains(path, deleted);
+        Assert.False(File.Exists(path));
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void DeleteDatabaseLeavesOtherFilesInTheFolderAlone()
+    {
+        var folder = Path.Combine(_folder, "Shared");
+        var path = Path.Combine(folder, "history.db");
+        using (HistoryStore.Open(path))
+        {
+        }
+
+        File.WriteAllText(Path.Combine(folder, "other.txt"), "keep me");
+
+        HistoryStore.DeleteDatabase(path);
+
+        Assert.True(File.Exists(Path.Combine(folder, "other.txt")));
+    }
+
     private static MetricSample Sample(DateTimeOffset time, double cpu) =>
         new(time, new Dictionary<string, double> { [MetricNames.CpuTotal] = cpu });
 

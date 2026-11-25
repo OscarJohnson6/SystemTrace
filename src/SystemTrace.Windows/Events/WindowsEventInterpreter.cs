@@ -63,6 +63,7 @@ internal static partial class WindowsEventInterpreter
             EventKind.TracingSessionFailure => result with { Subject = NormalizeSessionName(Get(data, "SessionName", "0")) },
             EventKind.UpdateFailure => result with { Subject = Get(data, "updateTitle", "1") },
             EventKind.DisplayDriverRecovery => result with { Subject = Get(data, "0") },
+            EventKind.HardwareTest => result with { Subject = MemoryTestName, Test = ParseMemoryTest(data) },
             _ => result,
         };
     }
@@ -144,6 +145,47 @@ internal static partial class WindowsEventInterpreter
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    internal const string MemoryTestName = "Windows Memory Diagnostic";
+
+    /// <summary>
+    /// MemoryDiagnostics-Results fields (in UserData): CompletionType Pass/Fail/Aborted, NumBadPages,
+    /// TestCount (passes run) and MemorySize (MB tested).
+    /// </summary>
+    internal static HardwareTestResult ParseMemoryTest(IReadOnlyDictionary<string, string> data)
+    {
+        var outcome = Get(data, "CompletionType") switch
+        {
+            "Pass" => TestOutcome.Passed,
+            "Fail" => TestOutcome.Failed,
+            _ => TestOutcome.Aborted,
+        };
+
+        int? Number(string key) =>
+            Get(data, key) is { } text && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+        var badPages = Number("NumBadPages");
+        var passes = Number("TestCount");
+        var megabytes = Number("MemorySize");
+
+        var parts = new List<string>();
+        if (passes is { } p)
+        {
+            parts.Add(p == 1 ? "1 pass" : $"{p} passes");
+        }
+
+        if (megabytes is { } mb)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"over {mb / 1024.0:0.0} GiB"));
+        }
+
+        var summary = string.Join(" ", parts);
+        if (badPages is { } bad)
+        {
+            summary += (summary.Length == 0 ? string.Empty : ", ") + (bad == 1 ? "1 bad page" : $"{bad} bad pages");
+        }
+
+        return new HardwareTestResult(MemoryTestName, outcome, badPages, summary);
+    }
 
     /// <summary>User32 1074 appends the machine name: "C:\...\shutdown.exe (DESKTOP-ABC)".</summary>
     internal static string? StripMachineSuffix(string? process) =>

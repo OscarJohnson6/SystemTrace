@@ -42,7 +42,10 @@ public static class EventAnalyzer
         var ordered = events.OrderBy(e => e.Timestamp).ToList();
         var crashes = BuildCrashIncidents(ordered);
 
-        return new EventAnalysis(crashes, GroupBySignature(crashes), GroupEvents(ordered));
+        return new EventAnalysis(crashes, GroupBySignature(crashes), GroupEvents(ordered))
+        {
+            HardwareTests = ordered.Where(e => e.Test is not null).OrderByDescending(e => e.Timestamp).ToList(),
+        };
     }
 
     private static List<CrashIncident> BuildCrashIncidents(List<DiagnosticEvent> ordered)

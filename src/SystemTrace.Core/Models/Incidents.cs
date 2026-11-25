@@ -51,4 +51,8 @@ public sealed record EventGroup(
 public sealed record EventAnalysis(
     IReadOnlyList<CrashIncident> Crashes,
     IReadOnlyList<CrashSignatureGroup> CrashSignatures,
-    IReadOnlyList<EventGroup> EventGroups);
+    IReadOnlyList<EventGroup> EventGroups)
+{
+    /// <summary>Hardware test results, newest first, whether they passed or not.</summary>
+    public IReadOnlyList<DiagnosticEvent> HardwareTests { get; init; } = [];
+}

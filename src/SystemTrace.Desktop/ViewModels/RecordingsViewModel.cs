@@ -94,10 +94,10 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
 
     public async Task ShowSessionAsync(RecordingSession session)
     {
-        var samples = await Task.Run(() =>
+        var (samples, hardware) = await Task.Run(() =>
         {
             using var store = HistoryStore.Open(historyPath);
-            return store.GetSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue);
+            return (store.GetSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue), HardwareAt(store, session.StartedAt));
         });
 
         Heading = $"Recording #{session.Id}, {Format(session.StartedAt)}";
@@ -105,20 +105,31 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
             ? "No samples are kept for this recording (samples older than 24 hours are deleted)."
             : $"{samples.Count} samples, one every {session.Interval.TotalSeconds:0} s."
               + (session.StoppedAt is null ? " This recording ended without stopping, as it would if the PC crashed or lost power." : string.Empty);
-        Show(samples, session.Interval);
+        Show(samples, session.Interval, hardware);
+    }
+
+    /// <summary>
+    /// The configuration snapshot that describes the hardware during a recording: the last one taken
+    /// before it started (or the first one after, if none was). Used to name disks and give totals.
+    /// </summary>
+    private static ConfigurationSnapshot? HardwareAt(HistoryStore store, DateTimeOffset time)
+    {
+        var snapshots = store.GetSnapshots();
+        var entry = snapshots.LastOrDefault(s => s.TakenAt <= time) ?? snapshots.FirstOrDefault();
+        return entry is null ? null : store.LoadSnapshot(entry.Id);
     }
 
     /// <summary>Shows the minutes recorded before a crash Windows detected at <paramref name="detectedAt"/>.</summary>
     public async Task ShowCrashAsync(DateTimeOffset detectedAt, string crashDescription)
     {
-        var (context, interval) = await Task.Run(() =>
+        var (context, interval, hardware) = await Task.Run(() =>
         {
             using var store = HistoryStore.Open(historyPath);
             var (from, to) = CrashContext.QueryRange(detectedAt);
             var sessions = store.GetRecordingSessions();
             var found = CrashContext.Find(detectedAt, store.GetSamples(from, to), sessions);
             var session = found is null ? null : sessions.LastOrDefault(s => s.StartedAt <= found.LastSampleAt);
-            return (found, session?.Interval ?? TimeSpan.FromSeconds(1));
+            return (found, session?.Interval ?? TimeSpan.FromSeconds(1), HardwareAt(store, from));
         });
 
         _showingCrash = true;
@@ -129,7 +140,7 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
         if (context is null)
         {
             Subheading = "Nothing was recorded in the hour before this incident.";
-            Show([], interval);
+            Show([], interval, hardware);
             return;
         }
 
@@ -138,10 +149,10 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
             + (context.EndedUnexpectedly
                 ? "The recording ended without stopping, consistent with the PC going down; up to 10 seconds before that may not have been saved."
                 : "The recording was stopped normally before the incident, so these samples may not show the moments leading up to it.");
-        Show(context.Samples, interval);
+        Show(context.Samples, interval, hardware);
     }
 
-    private void Show(IReadOnlyList<MetricSample> samples, TimeSpan interval)
+    private void Show(IReadOnlyList<MetricSample> samples, TimeSpan interval, ConfigurationSnapshot? hardware)
     {
         Charts.Clear();
         Summary.Clear();
@@ -159,15 +170,17 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
         foreach (var m in summaries.Where(m => ChartedMetrics.Contains(m.Metric) || m.Metric.StartsWith("disk.", StringComparison.Ordinal)))
         {
             var values = RecordingAnalysis.Downsample(RecordingAnalysis.Series(samples, m.Metric), MaxChartPoints);
-            var maximum = m.Display.IsPercent ? 100 : Math.Max(m.Max * 1.15, 1);
-            var stats = $"peak {Value(m.Max, m.Display)} at {m.MaxAt.LocalDateTime:HH:mm:ss}, average {Value(m.Average, m.Display)}";
-            Charts.Add(new MetricChartItem(m.Display.Label, stats, values, maximum, Palette[colorIndex++ % Palette.Length], start, end));
+            var context = MetricContext.Describe(m, hardware);
+
+            // With a known total (VRAM), the chart's top is the total, so a line at the top means full.
+            var maximum = m.Display.IsPercent ? 100 : context.Total ?? Math.Max(m.Max * 1.15, 1);
+            Charts.Add(new MetricChartItem(context.Label, context.Stats, values, maximum, Palette[colorIndex++ % Palette.Length], start, end));
         }
 
         foreach (var m in summaries)
         {
             Summary.Add(new SummaryRow(
-                m.Display.Label,
+                MetricContext.Describe(m, hardware).Label,
                 Value(m.Min, m.Display),
                 Value(m.Average, m.Display),
                 Value(m.Max, m.Display),
@@ -176,10 +189,7 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
         }
     }
 
-    private static string Value(double value, MetricDisplay display) =>
-        display.Unit == "%"
-            ? string.Create(CultureInfo.InvariantCulture, $"{value:0.0}%")
-            : string.Create(CultureInfo.InvariantCulture, $"{value:0.0} {display.Unit}");
+    private static string Value(double value, MetricDisplay display) => MetricContext.Value(value, display);
 
     private static string Format(DateTimeOffset time) =>
         time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);

@@ -47,7 +47,50 @@ internal static class HistoryCommands
 
         Console.WriteLine(store.RemoveResolution(finding.Key)
             ? $"[{finding.ShortId}] {finding.Title} is active again."
-            : $"[{finding.ShortId}] {finding.Title} was not resolved.");
+            : $"[{finding.ShortId}] {finding.Title} was not resolved or ignored.");
+        return 0;
+    }
+
+    /// <summary>Hides a finding for good: for known, harmless noise that would otherwise keep recurring.</summary>
+    public static async Task<int> IgnoreAsync(string id, string? note, string? historyPath, CancellationToken cancellationToken)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var findings = await LoadAllFindingsAsync(store, cancellationToken);
+        if (await FindAsync(findings, id) is not { } finding)
+        {
+            return 1;
+        }
+
+        store.SetResolution(new FindingResolution(finding.Key, DateTimeOffset.Now, note) { Kind = ResolutionKind.Ignored });
+        Console.WriteLine($"Ignoring [{finding.ShortId}] {finding.Title}. It is still collected and charted, but hidden and never flagged.");
+        Console.WriteLine($"Undo with: systemtrace unresolve {finding.ShortId}");
+        return 0;
+    }
+
+    /// <summary>Clears resolutions and ignores, or deletes the whole history. Does nothing without --yes.</summary>
+    public static async Task<int> WipeAsync(bool everything, bool confirmed, string? historyPath)
+    {
+        var path = Path.GetFullPath(historyPath ?? HistoryStore.DefaultPath);
+        if (!confirmed)
+        {
+            Console.WriteLine(everything
+                ? $"This would permanently delete {path} (and its -wal/-shm files): all collected events, recordings, snapshots, notes and resolutions."
+                  + " Events still in the Windows logs can be collected again; recordings and anything Windows has since deleted cannot."
+                : $"This would remove every resolution and ignore from {path}, making all findings active again. History itself is kept.");
+            Console.WriteLine("Add --yes to do it.");
+            return 1;
+        }
+
+        if (everything)
+        {
+            var deleted = HistoryStore.DeleteDatabase(path);
+            Console.WriteLine(deleted.Count == 0 ? $"Nothing to delete at {path}." : $"Deleted: {string.Join(", ", deleted)}");
+            return 0;
+        }
+
+        using var store = HistoryStore.Open(path);
+        Console.WriteLine($"Removed {store.ClearResolutions()} resolution(s) and ignore(s).");
+        await Task.CompletedTask;
         return 0;
     }
 
@@ -170,6 +213,10 @@ internal static class HistoryCommands
         using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
         var events = store.GetEvents();
         TextFormat.Field(Console.Out, "Database", store.DatabasePath);
+        if (PlatformServices.StorageRedirectionNotice(store.DatabasePath) is { } notice)
+        {
+            Console.WriteLine($"  NOTE: {notice}");
+        }
         TextFormat.Field(Console.Out, "Events", events.Count == 0
             ? "none yet (run systemtrace events)"
             : $"{events.Count} from {TextFormat.DateTime(events[0].Timestamp)} to {TextFormat.DateTime(events[^1].Timestamp)}");

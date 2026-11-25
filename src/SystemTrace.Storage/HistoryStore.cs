@@ -95,12 +95,20 @@ public sealed class HistoryStore : IDisposable
         );
         CREATE INDEX samples_by_time ON samples (utc_ticks);
         """,
+
+        // 3: ignoring findings (not just resolving them), hardware test results, and stored settings
+        // such as which event catalog the history was collected with.
+        """
+        ALTER TABLE resolutions ADD COLUMN kind TEXT NOT NULL DEFAULT 'Resolved';
+        ALTER TABLE events ADD COLUMN test_json TEXT;
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        """,
     ];
 
     private static readonly string[] EventParameterNames =
     [
         "$provider", "$channel", "$eventId", "$recordId", "$ticks", "$offset", "$severity", "$kind",
-        "$subject", "$detail", "$filePath", "$bugCheck", "$powerButton", "$message", "$data", "$imported",
+        "$subject", "$detail", "$filePath", "$bugCheck", "$powerButton", "$message", "$data", "$imported", "$test",
     ];
 
     private readonly SqliteConnection _connection;
@@ -143,16 +151,26 @@ public sealed class HistoryStore : IDisposable
 
     // ---- Events ----
 
-    /// <returns>How many events were new; already stored events are skipped.</returns>
+    /// <summary>
+    /// Adds new events. An event already stored (same channel, record ID and time) keeps its row but has its
+    /// interpreted fields updated, so re-collecting with an improved interpreter also improves old history.
+    /// </summary>
+    /// <returns>How many events were new.</returns>
     public int ImportEvents(IEnumerable<DiagnosticEvent> events)
     {
+        var before = CountEvents();
         using var transaction = _connection.BeginTransaction();
         using var command = _connection.CreateCommand();
         command.CommandText = """
-            INSERT OR IGNORE INTO events (provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
-                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, imported_utc_ticks)
+            INSERT INTO events (provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
+                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, imported_utc_ticks, test_json)
             VALUES ($provider, $channel, $eventId, $recordId, $ticks, $offset, $severity, $kind,
-                $subject, $detail, $filePath, $bugCheck, $powerButton, $message, $data, $imported)
+                $subject, $detail, $filePath, $bugCheck, $powerButton, $message, $data, $imported, $test)
+            ON CONFLICT (channel, record_id, timestamp_utc_ticks) DO UPDATE SET
+                severity = excluded.severity, kind = excluded.kind, subject = excluded.subject, detail = excluded.detail,
+                file_path = excluded.file_path, bug_check_json = excluded.bug_check_json,
+                power_button_pressed = excluded.power_button_pressed, message = excluded.message,
+                data_json = excluded.data_json, test_json = excluded.test_json
             """;
 
         // Created once and rebound per row. No explicit type, so each value binds as what it is (integer or text).
@@ -165,7 +183,6 @@ public sealed class HistoryStore : IDisposable
         });
 
         var imported = DateTimeOffset.UtcNow.UtcTicks;
-        var added = 0;
         foreach (var e in events)
         {
             parameters["$provider"].Value = e.Provider;
@@ -184,11 +201,12 @@ public sealed class HistoryStore : IDisposable
             parameters["$message"].Value = (object?)e.Message ?? DBNull.Value;
             parameters["$data"].Value = JsonSerializer.Serialize(e.Data, JsonOptions);
             parameters["$imported"].Value = imported;
-            added += command.ExecuteNonQuery();
+            parameters["$test"].Value = e.Test is null ? DBNull.Value : JsonSerializer.Serialize(e.Test, JsonOptions);
+            command.ExecuteNonQuery();
         }
 
         transaction.Commit();
-        return added;
+        return (int)(CountEvents() - before);
     }
 
     /// <param name="since">Null for every stored event.</param>
@@ -197,7 +215,7 @@ public sealed class HistoryStore : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
-                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json
+                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, test_json
             FROM events WHERE timestamp_utc_ticks >= $since ORDER BY timestamp_utc_ticks
             """;
         command.Parameters.AddWithValue("$since", since?.UtcTicks ?? 0);
@@ -222,10 +240,69 @@ public sealed class HistoryStore : IDisposable
                 PowerButtonPressed = reader.GetInt32(12) != 0,
                 Message = NullableString(reader, 13),
                 Data = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(14), JsonOptions) ?? [],
+                Test = NullableString(reader, 15) is { } test ? JsonSerializer.Deserialize<HardwareTestResult>(test, JsonOptions) : null,
             });
         }
 
         return events;
+    }
+
+    // ---- Settings ----
+
+    /// <summary>A stored value, e.g. the event catalog version the history was last collected with.</summary>
+    public string? GetSetting(string key)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT value FROM settings WHERE key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SetSetting(string key, string value)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", value);
+        command.ExecuteNonQuery();
+    }
+
+    // ---- Clearing and deleting ----
+
+    /// <summary>Removes every resolution and ignore, making all findings active again. History itself is kept.</summary>
+    /// <returns>How many were removed.</returns>
+    public int ClearResolutions()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "DELETE FROM resolutions";
+        return command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Deletes a history database and its SQLite side files (-wal, -shm), then the folder if that leaves it empty.
+    /// The database must not be open. Nothing else in the folder is touched.
+    /// </summary>
+    /// <returns>The files that were deleted.</returns>
+    public static List<string> DeleteDatabase(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var deleted = new List<string>();
+        foreach (var file in new[] { fullPath, fullPath + "-wal", fullPath + "-shm" })
+        {
+            if (File.Exists(file))
+            {
+                File.Delete(file);
+                deleted.Add(file);
+            }
+        }
+
+        var folder = Path.GetDirectoryName(fullPath);
+        if (folder is not null && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            Directory.Delete(folder);
+        }
+
+        return deleted;
     }
 
     /// <summary>The newest stored event's time, so collection can resume from there.</summary>
@@ -331,11 +408,12 @@ public sealed class HistoryStore : IDisposable
     {
         using var command = _connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO resolutions (finding_key, resolved_utc_ticks, offset_minutes, note) VALUES ($key, $ticks, $offset, $note)
+            INSERT INTO resolutions (finding_key, resolved_utc_ticks, offset_minutes, note, kind) VALUES ($key, $ticks, $offset, $note, $kind)
             ON CONFLICT (finding_key) DO UPDATE SET resolved_utc_ticks = excluded.resolved_utc_ticks,
-                offset_minutes = excluded.offset_minutes, note = excluded.note
+                offset_minutes = excluded.offset_minutes, note = excluded.note, kind = excluded.kind
             """;
         command.Parameters.AddWithValue("$key", resolution.Key);
+        command.Parameters.AddWithValue("$kind", resolution.Kind.ToString());
         command.Parameters.AddWithValue("$ticks", resolution.ResolvedAt.UtcTicks);
         command.Parameters.AddWithValue("$offset", (int)resolution.ResolvedAt.Offset.TotalMinutes);
         command.Parameters.AddWithValue("$note", (object?)resolution.Note ?? DBNull.Value);
@@ -354,13 +432,16 @@ public sealed class HistoryStore : IDisposable
     public Dictionary<string, FindingResolution> GetResolutions()
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = "SELECT finding_key, resolved_utc_ticks, offset_minutes, note FROM resolutions";
+        command.CommandText = "SELECT finding_key, resolved_utc_ticks, offset_minutes, note, kind FROM resolutions";
         var resolutions = new Dictionary<string, FindingResolution>(StringComparer.Ordinal);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             var key = reader.GetString(0);
-            resolutions[key] = new FindingResolution(key, ReadTime(reader, 1, 2), NullableString(reader, 3));
+            resolutions[key] = new FindingResolution(key, ReadTime(reader, 1, 2), NullableString(reader, 3))
+            {
+                Kind = Enum.Parse<ResolutionKind>(reader.GetString(4)),
+            };
         }
 
         return resolutions;

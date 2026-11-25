@@ -13,6 +13,8 @@ namespace SystemTrace.Windows.Events;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsEventLogProvider : IEventLogProvider
 {
+    public string CatalogVersion => WindowsEventCatalog.Version;
+
     public Task<EventCollectionResult> CollectAsync(DateTimeOffset? since, CancellationToken cancellationToken = default) =>
         // EventLogReader is synchronous; keep it off the caller's thread (the GUI's, later).
         Task.Run(() => Collect(since, cancellationToken), cancellationToken);

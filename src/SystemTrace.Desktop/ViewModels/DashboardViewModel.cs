@@ -229,10 +229,18 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         new("Last 30 days", "30d"),
         new("Last 90 days", "90d"),
         new("All history", "all"),
+        new("Custom range...", WindowOption.Custom),
     ];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomRange), nameof(IsPresetRange))]
     public partial WindowOption SelectedWindow { get; set; }
+
+    /// <summary>Passed and failed hardware tests (memory tests), newest first.</summary>
+    public ObservableCollection<TestItem> HardwareTests { get; } = [];
+
+    [ObservableProperty]
+    public partial bool HasHardwareTests { get; set; }
 
     [ObservableProperty]
     public partial bool ShowResolved { get; set; }
@@ -314,9 +322,10 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     public partial string? NoteError { get; set; }
 
     // Called by the generated SelectedWindow setter whenever the user picks a different window.
+    // Picking "Custom range..." shows the start/end fields instead; the refresh waits for Apply.
     partial void OnSelectedWindowChanged(WindowOption value)
     {
-        if (_initialized && RefreshCommand.CanExecute(null))
+        if (_initialized && !value.IsCustom && RefreshCommand.CanExecute(null))
         {
             _ = RefreshCommand.ExecuteAsync(null);
         }
@@ -337,15 +346,16 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         Status = "Reading system logs and hardware configuration...";
         try
         {
-            SinceParser.TryParse(SelectedWindow.Since, DateTimeOffset.Now, out var since);
+            var (since, until) = CurrentWindow();
 
             // All of this blocks (event log, WMI, SQLite), so it runs on a background thread. After the
             // await, execution continues on the UI thread, where it is safe to update bound properties.
             var (overview, snapshot, notes, recorded) = await Task.Run(
                 async () =>
                 {
+                    StorageNotice ??= PlatformServices.StorageRedirectionNotice(_historyPath) ?? string.Empty;
                     using var store = HistoryStore.Open(_historyPath);
-                    var overview = await EventOverviewLoader.LoadAsync(store, since, cancellationToken);
+                    var overview = await EventOverviewLoader.LoadAsync(store, since, until, cancellationToken);
                     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
                     return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview));
@@ -503,11 +513,24 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         var byKind = crashes.GroupBy(c => c.Kind).OrderBy(g => g.Key).Select(g => CrashKindText.Count(g.Key, g.Count()));
         var unread = overview.Sources.Where(s => s.Status != EventSourceStatus.Read).Select(s => s.Source).ToList();
         Summary = (crashes.Count == 0 ? "No crashes or unexpected shutdowns" : string.Join(", ", byKind))
-            + $" in {SelectedWindow.Label.ToLowerInvariant()}."
+            + $" {WindowDescription(overview)}."
             + (unread.Count == 0 ? string.Empty : $" Could not read: {string.Join(", ", unread)}.");
 
         var findings = overview.Findings;
-        bool Visible(Finding f) => ShowResolved || f.State != FindingState.Resolved;
+        bool Visible(Finding f) => ShowResolved || f.State is not (FindingState.Resolved or FindingState.Ignored);
+
+        Replace(HardwareTests, overview.Analysis.HardwareTests.Select(e => new TestItem(
+            Format(e.Timestamp),
+            e.Test!.TestName,
+            e.Test.Outcome switch
+            {
+                TestOutcome.Passed => "Passed",
+                TestOutcome.Failed => "Failed",
+                _ => e.Test.FoundErrors ? "Stopped after finding errors" : "Stopped",
+            },
+            e.Test.Summary,
+            e.Test.FoundErrors)));
+        HasHardwareTests = HardwareTests.Count > 0;
 
         // When each finding occurred, for the "All N dates" lists. Crash findings are made of incidents,
         // event findings of individual events, grouped by the same keys FindingReview uses.
@@ -517,11 +540,18 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             .Concat(overview.Events
                 .GroupBy(FindingReview.KeyFor, StringComparer.Ordinal)
                 .Select(g => (g.Key, Times: g.Select(e => e.Timestamp))))
+            .Concat(overview.Events
+                .Where(e => e.Test is { FoundErrors: true })
+                .GroupBy(e => FindingReview.TestKey(e.Test!.TestName), StringComparer.Ordinal)
+                .Select(g => (g.Key, Times: g.Select(e => e.Timestamp))))
             .ToDictionary(x => x.Key, x => x.Times.OrderByDescending(t => t).Select(Format).ToList(), StringComparer.Ordinal);
         FindingItem ToItem(Finding f) => ToFindingItem(f, occurrences.GetValueOrDefault(f.Key) ?? []);
 
+        // Recurred first, then failed hardware tests (confirmed evidence), then crashes.
         Replace(Attention, findings
             .Where(f => f.State == FindingState.Recurred)
+            .Concat(findings
+                .Where(f => f.Key.StartsWith("test:", StringComparison.Ordinal) && f.State != FindingState.Recurred && Visible(f)))
             .Concat(findings
                 .Where(f => f.Key.StartsWith("crash:", StringComparison.Ordinal) && f.State != FindingState.Recurred && Visible(f))
                 .OrderBy(f => f.State)
@@ -529,10 +559,12 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             .Select(ToItem));
         HasAttention = Attention.Count > 0;
 
-        // Incidents covered by a resolution are hidden unless resolved findings are shown, as in the CLI.
+        // Incidents covered by a resolution are hidden unless asked for, as in the CLI; an ignored finding's are all hidden.
         var byKey = findings.ToDictionary(f => f.Key, StringComparer.Ordinal);
+        bool Covered(CrashIncident c) => byKey.GetValueOrDefault(FindingReview.KeyFor(c))?.Resolution is { } r
+            && (r.Kind == ResolutionKind.Ignored || c.DetectedAt <= r.ResolvedAt);
         Replace(RecentCrashes, crashes
-            .Where(c => ShowResolved || byKey.GetValueOrDefault(FindingReview.KeyFor(c))?.Resolution is not { } r || c.DetectedAt > r.ResolvedAt)
+            .Where(c => ShowResolved || !Covered(c))
             .OrderByDescending(c => c.DetectedAt)
             .Take(MaxRecentCrashes)
             .Select(c => new CrashItem(
@@ -558,7 +590,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     // Two charts because the scales differ wildly: a few crashes a month versus dozens of background errors a day.
     private void ShowCharts(EventOverview overview)
     {
-        var now = DateTimeOffset.Now;
+        var now = overview.Until ?? DateTimeOffset.Now;
         var from = overview.Since ?? (overview.Events.Count > 0 ? overview.Events.Min(e => e.Timestamp) : now);
         var granularity = Timeline.ChooseGranularity(now - from);
         var per = granularity switch
@@ -661,11 +693,15 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
     private static FindingItem ToFindingItem(Finding finding, IReadOnlyList<string> dates)
     {
+        var note = finding.Resolution?.Note is { } text ? $" ({text})" : string.Empty;
         var status = finding.Resolution is not { } resolution
             ? null
-            : finding.State == FindingState.Recurred
-                ? $"RECURRED: {finding.CountSinceResolved} time(s) since resolved on {resolution.ResolvedAt:yyyy-MM-dd}" + (resolution.Note is null ? string.Empty : $" ({resolution.Note})")
-                : $"Resolved on {resolution.ResolvedAt:yyyy-MM-dd}" + (resolution.Note is null ? string.Empty : $" ({resolution.Note})");
+            : finding.State switch
+            {
+                FindingState.Recurred => $"RECURRED: {finding.CountSinceResolved} time(s) since resolved on {resolution.ResolvedAt:yyyy-MM-dd}{note}",
+                FindingState.Ignored => $"Ignored since {resolution.ResolvedAt:yyyy-MM-dd}{note}",
+                _ => $"Resolved on {resolution.ResolvedAt:yyyy-MM-dd}{note}",
+            };
 
         return new FindingItem(
             finding.Key,

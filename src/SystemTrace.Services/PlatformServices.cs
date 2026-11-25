@@ -51,6 +51,24 @@ public static class PlatformServices
     public static IEventLogProvider? CreateEventLogProvider() =>
         OperatingSystem.IsWindows() ? new WindowsEventLogProvider() : null;
 
+    /// <summary>
+    /// A warning when this process's AppData writes are redirected (it runs inside a packaged Windows app), so a
+    /// history at <paramref name="databasePath"/> is a private copy that other programs can't see. Null otherwise.
+    /// </summary>
+    public static string? StorageRedirectionNotice(string databasePath)
+    {
+        if (!OperatingSystem.IsWindows()
+            || Path.GetDirectoryName(Path.GetFullPath(databasePath)) is not { } folder
+            || AppDataRedirection.FindRedirectedFolder(folder) is not { } actualFolder)
+        {
+            return null;
+        }
+
+        var actual = Path.Combine(actualFolder, Path.GetFileName(databasePath));
+        return $"Windows redirects this program's AppData (it was started from inside a packaged app), so this history is "
+            + $"really stored at {actual}, a private copy other programs don't see. Run SystemTrace from an ordinary terminal to use the shared history.";
+    }
+
     private static PlatformNotSupportedException Unsupported() =>
         new("SystemTrace currently supports Windows and Linux.");
 }

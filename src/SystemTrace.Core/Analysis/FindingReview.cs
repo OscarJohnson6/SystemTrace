@@ -18,6 +18,9 @@ public static class FindingReview
     public static string EventKey(EventKind kind, string provider, int eventId, string? subject) =>
         $"event:{kind}|{provider}|{eventId}|{subject}";
 
+    /// <summary>One finding per test type for tests that found errors, e.g. "test:Windows Memory Diagnostic".</summary>
+    public static string TestKey(string testName) => $"test:{testName}";
+
     /// <summary>The finding an incident belongs to: its stop-code signature, or its kind when there is no stop code.</summary>
     public static string KeyFor(CrashIncident crash) =>
         crash.BugCheck is { } bugCheck ? CrashSignatureKey(bugCheck.Signature) : CrashKindKey(crash.Kind);
@@ -38,7 +41,16 @@ public static class FindingReview
             findings.Add(Create(group.Key, TitleFor(group.First()), group.Select(c => c.DetectedAt).ToList(), resolutions));
         }
 
-        var occurrences = events
+        // A hardware test that found errors is confirmed evidence. Passed tests aren't findings: there's nothing to act on.
+        var eventList = events as IReadOnlyCollection<DiagnosticEvent> ?? events.ToList();
+        foreach (var group in eventList
+                     .Where(e => e.Test is { FoundErrors: true })
+                     .GroupBy(e => e.Test!.TestName, StringComparer.Ordinal))
+        {
+            findings.Add(Create(TestKey(group.Key), $"{group.Key} found errors", group.Select(e => e.Timestamp).ToList(), resolutions));
+        }
+
+        var occurrences = eventList
             .GroupBy(KeyFor, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Select(e => e.Timestamp).ToList(), StringComparer.Ordinal);
 
@@ -81,6 +93,7 @@ public static class FindingReview
         var resolution = resolutions.GetValueOrDefault(key);
         var sinceResolved = resolution is null ? 0 : times.Count(t => t > resolution.ResolvedAt);
         var state = resolution is null ? FindingState.Active
+            : resolution.Kind == ResolutionKind.Ignored ? FindingState.Ignored
             : sinceResolved > 0 ? FindingState.Recurred
             : FindingState.Resolved;
 

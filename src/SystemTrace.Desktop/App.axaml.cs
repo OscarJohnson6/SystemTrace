@@ -21,8 +21,16 @@ public sealed partial class App : Application
             desktop.MainWindow = new MainWindow { DataContext = dashboard };
             _ = dashboard.RefreshCommand.ExecuteAsync(null);
 
+            // "Delete all data" asks the app to close; deleting waits until nothing has the database open.
+            dashboard.ShutdownRequested += (_, _) => desktop.Shutdown();
+
             // Closing the window while recording must still save the samples buffered since the last save.
-            desktop.Exit += (_, _) => dashboard.Dispose();
+            // Then, if the user chose "Delete all data", the database can be deleted.
+            desktop.Exit += (_, _) =>
+            {
+                dashboard.Dispose();
+                dashboard.DeleteDataIfRequested();
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

@@ -147,7 +147,35 @@ resolveCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.Res
     parseResult.GetValue(historyOption),
     cancellationToken));
 
-var unresolveCommand = new Command("unresolve", "Make a resolved finding active again.") { findingIdArgument };
+var ignoreCommand = new Command("ignore", "Hide a known, harmless finding for good. Unlike resolve, it is never flagged RECURRED.")
+{
+    findingIdArgument,
+    resolutionNoteOption,
+};
+
+ignoreCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.IgnoreAsync(
+    parseResult.GetValue(findingIdArgument)!, parseResult.GetValue(resolutionNoteOption), parseResult.GetValue(historyOption), cancellationToken));
+
+var everythingOption = new Option<bool>("--everything")
+{
+    Description = "Delete the whole history database instead of only clearing resolutions and ignores.",
+};
+
+var yesOption = new Option<bool>("--yes")
+{
+    Description = "Confirm. Without it, wipe only says what it would do.",
+};
+
+var wipeCommand = new Command("wipe", "Clear all resolutions and ignores, or with --everything delete all SystemTrace data.")
+{
+    everythingOption,
+    yesOption,
+};
+
+wipeCommand.SetAction((parseResult, _) => HistoryCommands.WipeAsync(
+    parseResult.GetValue(everythingOption), parseResult.GetValue(yesOption), parseResult.GetValue(historyOption)));
+
+var unresolveCommand = new Command("unresolve", "Make a resolved or ignored finding active again.") { findingIdArgument };
 unresolveCommand.SetAction((parseResult, cancellationToken) =>
     HistoryCommands.UnresolveAsync(parseResult.GetValue(findingIdArgument)!, parseResult.GetValue(historyOption), cancellationToken));
 
@@ -208,7 +236,9 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     eventsCommand,
     reportCommand,
     resolveCommand,
+    ignoreCommand,
     unresolveCommand,
+    wipeCommand,
     noteCommand,
     compareCommand,
     recordingCommand,

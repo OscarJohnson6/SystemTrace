@@ -5,11 +5,20 @@ namespace SystemTrace.Core.Models;
 /// firmware, memory speed and voltage, and GPU drivers. Captured at a point in time so two
 /// snapshots can be diffed.
 /// </summary>
+/// <remarks>Fields added later are init properties, so snapshots saved before they existed still load (as empty).</remarks>
 public sealed record ConfigurationSnapshot(
     SystemInfo System,
     FirmwareInfo? Firmware,
     IReadOnlyList<MemoryModule> MemoryModules,
-    IReadOnlyList<GpuInfo> Gpus);
+    IReadOnlyList<GpuInfo> Gpus)
+{
+    /// <summary>Physical disks, so recordings can say "Disk 1 (D:) Samsung SSD" instead of just "Disk 1".</summary>
+    public IReadOnlyList<DiskInfo> Disks { get; init; } = [];
+}
+
+/// <param name="Number">The physical disk number Windows uses (Disk Management, performance counters).</param>
+/// <param name="DriveLetters">Volumes on this disk, e.g. ["C:"]; empty for a disk without lettered volumes.</param>
+public sealed record DiskInfo(int Number, string? Model, ulong? SizeBytes, IReadOnlyList<string> DriveLetters);
 
 public sealed record FirmwareInfo(
     string? Vendor,
@@ -35,7 +44,11 @@ public sealed record MemoryModule(
     uint? ConfiguredSpeedMts,
     uint? ConfiguredVoltageMillivolts,
     string? Manufacturer,
-    string? PartNumber);
+    string? PartNumber)
+{
+    /// <summary>Tells identical modules apart, so history shows which physical stick was installed when.</summary>
+    public string? SerialNumber { get; init; }
+}
 
 /// <param name="DriverVersion">The Windows driver version, e.g. "32.0.15.6094".</param>
 /// <param name="VendorDriverVersion">The version the vendor advertises, e.g. NVIDIA "560.94", when it can be derived.</param>
@@ -43,4 +56,8 @@ public sealed record GpuInfo(
     string? Name,
     string? DriverVersion,
     string? VendorDriverVersion,
-    DateOnly? DriverDate);
+    DateOnly? DriverDate)
+{
+    /// <summary>Total dedicated VRAM, so "7.7 GiB in use" can be read as "7.7 of 8 GiB".</summary>
+    public ulong? DedicatedMemoryBytes { get; init; }
+}

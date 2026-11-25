@@ -10,13 +10,28 @@ public enum FindingState
 
     /// <summary>Resolved by the user, but it has occurred again since. The most important state to surface.</summary>
     Recurred,
+
+    /// <summary>The user decided it doesn't matter. Hidden, and never flagged, however often it continues.</summary>
+    Ignored,
+}
+
+public enum ResolutionKind
+{
+    /// <summary>"I fixed this as of this date": hide older occurrences and alert if it happens again.</summary>
+    Resolved,
+
+    /// <summary>"This is known and harmless": hide it entirely, including future occurrences. Still collected and charted.</summary>
+    Ignored,
 }
 
 /// <summary>The user's statement that a finding was dealt with as of a point in time.</summary>
 /// <param name="Key">The <see cref="Finding.Key"/> it applies to.</param>
 /// <param name="ResolvedAt">Occurrences at or before this time are considered handled.</param>
 /// <param name="Note">What was done, e.g. "Replaced the power supply".</param>
-public sealed record FindingResolution(string Key, DateTimeOffset ResolvedAt, string? Note);
+public sealed record FindingResolution(string Key, DateTimeOffset ResolvedAt, string? Note)
+{
+    public ResolutionKind Kind { get; init; } = ResolutionKind.Resolved;
+}
 
 /// <summary>
 /// Something recurring the user may want to act on: a crash signature, a kind of unexplained

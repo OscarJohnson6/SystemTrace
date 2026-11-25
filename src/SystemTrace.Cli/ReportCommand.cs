@@ -19,7 +19,7 @@ internal static class ReportCommand
         using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
 
         var configurationTask = PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
-        if (await EventOverviewLoader.LoadAsync(store, since, cancellationToken) is not { } overview)
+        if (await EventOverviewLoader.LoadAsync(store, since, cancellationToken: cancellationToken) is not { } overview)
         {
             await Console.Error.WriteLineAsync("Reports need event collection, which is not implemented on this platform yet.");
             return 1;

@@ -54,6 +54,41 @@ public class FindingReviewTests
     }
 
     [Fact]
+    public void IgnoredFindingStaysIgnoredHoweverOftenItContinues()
+    {
+        // TracingSessionFailure-style noise: ignoring it must not turn into a RECURRED alert.
+        var key = FindingReview.EventKey(EventKind.HardwareError, "Microsoft-Windows-WHEA-Logger", 17, Device);
+        var events = Enumerable.Range(0, 50).Select(d => new DiagnosticEvent(
+            "Microsoft-Windows-WHEA-Logger", "System", 17, Start.AddDays(d), EventSeverity.Warning, EventKind.HardwareError) { Subject = Device }).ToList();
+        var resolutions = new Dictionary<string, FindingResolution>
+        {
+            [key] = new(key, Start.AddDays(10), "Known noise") { Kind = ResolutionKind.Ignored },
+        };
+
+        var finding = Assert.Single(FindingReview.Review(EventAnalyzer.Analyze(events), events, resolutions));
+
+        Assert.Equal(FindingState.Ignored, finding.State);
+        Assert.Equal(50, finding.Count);
+    }
+
+    [Fact]
+    public void FailedHardwareTestsAreAFindingAndPassedOnesAreNot()
+    {
+        var failed = new HardwareTestResult("Windows Memory Diagnostic", TestOutcome.Failed, 1, "12 passes, 1 bad page");
+        var aborted = new HardwareTestResult("Windows Memory Diagnostic", TestOutcome.Aborted, 1, "4 passes, 1 bad page");
+        var passed = new HardwareTestResult("Windows Memory Diagnostic", TestOutcome.Passed, 0, "12 passes, 0 bad pages");
+        var events = new[] { Test(0, failed), Test(1, aborted), Test(2, passed) };
+
+        var analysis = EventAnalyzer.Analyze(events);
+        var finding = Assert.Single(FindingReview.Review(analysis, events, new Dictionary<string, FindingResolution>()));
+
+        Assert.Equal("test:Windows Memory Diagnostic", finding.Key);
+        Assert.Equal(2, finding.Count);
+        Assert.Equal(3, analysis.HardwareTests.Count);
+        Assert.Equal(passed, analysis.HardwareTests[0].Test);
+    }
+
+    [Fact]
     public void ShortIdIsStableAndShort()
     {
         var id = FindingReview.ShortId("crash:0x1A/0x41792");
@@ -77,6 +112,13 @@ public class FindingReviewTests
 
         return Assert.Single(FindingReview.Review(EventAnalyzer.Analyze(events), events, resolutions));
     }
+
+    private static DiagnosticEvent Test(int day, HardwareTestResult result) =>
+        new("Microsoft-Windows-MemoryDiagnostics-Results", "System", 1102, Start.AddDays(day), EventSeverity.Error, EventKind.HardwareTest)
+        {
+            Subject = result.TestName,
+            Test = result,
+        };
 
     private static DiagnosticEvent Restart(DateTimeOffset time, BugCheck? bugCheck) =>
         new("Microsoft-Windows-Kernel-Power", "System", 41, time, EventSeverity.Critical, EventKind.UnexpectedShutdown) { BugCheck = bugCheck };

@@ -42,6 +42,30 @@ public enum EventKind
     UpdateFailure,
     TracingSessionFailure,
     ServiceFailure,
+
+    /// <summary>A hardware test finished or was stopped (Windows: MemoryDiagnostics-Results 1101/1102/1103).</summary>
+    HardwareTest,
+}
+
+public enum TestOutcome
+{
+    Passed,
+    Failed,
+
+    /// <summary>Stopped before finishing. Errors found before stopping still count.</summary>
+    Aborted,
+}
+
+/// <summary>
+/// The result of a hardware test. A failed test is the strongest evidence SystemTrace collects: it is the
+/// hardware reporting its own fault under controlled conditions, not a pattern inferred from crashes.
+/// </summary>
+/// <param name="Errors">Errors the test reported (bad memory pages), or null if it doesn't report a count.</param>
+/// <param name="Summary">The test's own figures in words, e.g. "12 passes over 63.9 GiB, 1 bad page".</param>
+public sealed record HardwareTestResult(string TestName, TestOutcome Outcome, int? Errors, string Summary)
+{
+    /// <summary>Errors were found, whether or not the test ran to completion.</summary>
+    public bool FoundErrors => Outcome == TestOutcome.Failed || Errors > 0;
 }
 
 /// <summary>A normalized OS log record that SystemTrace recognized as diagnostically relevant.</summary>
@@ -69,6 +93,9 @@ public sealed record DiagnosticEvent(
 
     /// <summary>A file the event refers to, such as a crash dump.</summary>
     public string? FilePath { get; init; }
+
+    /// <summary>The outcome, when the event reports a hardware test.</summary>
+    public HardwareTestResult? Test { get; init; }
 
     /// <summary>The power button was held to force the shutdown (Windows: Kernel-Power 41 PowerButtonTimestamp).</summary>
     public bool PowerButtonPressed { get; init; }

@@ -6,8 +6,16 @@ namespace SystemTrace.Desktop.ViewModels;
 // Display-ready rows. The View only shows text; every formatting decision is made in C#,
 // where it can be read and changed in one place.
 
-/// <param name="Since">The value SinceParser understands, e.g. "30d" or "all".</param>
-public sealed record WindowOption(string Label, string Since);
+/// <param name="Since">The value SinceParser understands, e.g. "30d" or "all"; <see cref="Custom"/> for a chosen range.</param>
+public sealed record WindowOption(string Label, string Since)
+{
+    public const string Custom = "custom";
+
+    public bool IsCustom => Since == Custom;
+}
+
+/// <param name="Outcome">"Passed", "Failed", or "Stopped after finding errors".</param>
+public sealed record TestItem(string When, string Name, string Outcome, string Summary, bool FoundErrors);
 
 /// <param name="Key">The finding's stable key, used when resolving it.</param>
 /// <param name="Span">"first, last" seen dates, or one date if they're the same day.</param>
@@ -19,18 +27,23 @@ public sealed record FindingItem(
     /// <summary>With one or two occurrences, the First and Last columns already show every date.</summary>
     public bool HasDateList => Dates.Count > 2;
 
+    public bool HasNoDateList => !HasDateList;
+
     public string DateListHeader => $"All {Dates.Count} dates";
 
     public bool IsRecurred => State == FindingState.Recurred;
 
-    public bool IsResolved => State == FindingState.Resolved;
+    /// <summary>Resolved or ignored: shown muted, only when "Show resolved and ignored" is on.</summary>
+    public bool IsSettled => State is FindingState.Resolved or FindingState.Ignored;
 
     public bool HasStatus => Status is not null;
 
-    /// <summary>Active findings can be resolved; resolved or recurred ones can be made active again.</summary>
+    /// <summary>Active findings can be resolved or ignored; the others can be made active again.</summary>
     public bool CanResolve => State == FindingState.Active;
 
     public bool CanUnresolve => State != FindingState.Active;
+
+    public string UndoLabel => State == FindingState.Ignored ? "Stop ignoring" : "Unresolve";
 }
 
 /// <param name="DetectedAt">When Windows recorded the incident; used to find the recording before it.</param>

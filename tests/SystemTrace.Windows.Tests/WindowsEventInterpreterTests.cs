@@ -100,6 +100,70 @@ public class WindowsEventInterpreterTests
     }
 
     [Fact]
+    public void FailedMemoryTestReportsItsBadPages()
+    {
+        // Field values from a real 1102 (both 32 GB modules installed, one faulty).
+        var result = Interpret("Microsoft-Windows-MemoryDiagnostics-Results", "System", 1102, new()
+        {
+            ["LaunchType"] = "Manual",
+            ["CompletionType"] = "Fail",
+            ["MemorySize"] = "65418",
+            ["TestCount"] = "12",
+            ["NumBadPages"] = "1",
+        });
+
+        Assert.Equal(new HardwareTestResult("Windows Memory Diagnostic", TestOutcome.Failed, 1, "12 passes over 63.9 GiB, 1 bad page"), result!.Test);
+        Assert.True(result.Test!.FoundErrors);
+    }
+
+    [Fact]
+    public void AbortedTestThatAlreadyFoundErrorsStillCountsAsFindingErrors()
+    {
+        var result = Interpret("Microsoft-Windows-MemoryDiagnostics-Results", "System", 1103, new()
+        {
+            ["CompletionType"] = "Aborted",
+            ["MemorySize"] = "32650",
+            ["TestCount"] = "4",
+            ["NumBadPages"] = "1",
+        });
+
+        Assert.Equal(TestOutcome.Aborted, result!.Test!.Outcome);
+        Assert.True(result.Test.FoundErrors);
+    }
+
+    [Fact]
+    public void PassedMemoryTestFoundNoErrors()
+    {
+        var result = Interpret("Microsoft-Windows-MemoryDiagnostics-Results", "System", 1101, new()
+        {
+            ["CompletionType"] = "Pass",
+            ["MemorySize"] = "32650",
+            ["TestCount"] = "12",
+            ["NumBadPages"] = "0",
+        });
+
+        Assert.Equal(TestOutcome.Passed, result!.Test!.Outcome);
+        Assert.False(result.Test.FoundErrors);
+        Assert.Equal("12 passes over 31.9 GiB, 0 bad pages", result.Test.Summary);
+    }
+
+    [Fact]
+    public void UserDataFieldsAreParsedFromTheEventXml()
+    {
+        var data = EventXml.ParseData("""
+            <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+              <System><EventID>1101</EventID></System>
+              <UserData><Results xmlns="http://manifests.microsoft.com/win/2005/08/windows/Reliability/Postboot/Events">
+                <LaunchType>Manual</LaunchType><CompletionType>Pass</CompletionType><NumBadPages>0</NumBadPages>
+              </Results></UserData>
+            </Event>
+            """);
+
+        Assert.Equal("Pass", data["CompletionType"]);
+        Assert.Equal("0", data["NumBadPages"]);
+    }
+
+    [Fact]
     public void ClassicUnnamedFieldsAreReadByPosition()
     {
         var data = EventXml.ParseData("""

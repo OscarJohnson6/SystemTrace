@@ -23,6 +23,38 @@ public class WmiValuesTests
     }
 
     [Fact]
+    public void DiskLetterLinkReadsDiskNumberAndLetterFromWmiObjectPaths()
+    {
+        var link = WmiValues.ParseDiskLetterLink(
+            @"\\DESKTOP\root\cimv2:Win32_DiskPartition.DeviceID=""Disk #1, Partition #0""",
+            @"\\DESKTOP\root\cimv2:Win32_LogicalDisk.DeviceID=""D:""");
+
+        Assert.Equal((1, "D:"), link);
+        Assert.Null(WmiValues.ParseDiskLetterLink("garbage", @"Win32_LogicalDisk.DeviceID=""D:"""));
+    }
+
+    [Theory]
+    [InlineData("00000000", null)]
+    [InlineData("  Unknown ", null)]
+    [InlineData("", null)]
+    [InlineData("A1B2C3D4", "A1B2C3D4")]
+    public void PlaceholderSerialNumbersAreNotReported(string raw, string? expected)
+    {
+        Assert.Equal(expected, WmiValues.CleanSerial(raw));
+    }
+
+    [Fact]
+    public void RegistryMemorySizeAcceptsQwordAndRawBytes()
+    {
+        const ulong eightGiB = 8UL * 1024 * 1024 * 1024;
+
+        Assert.Equal(eightGiB, WmiValues.RegistryMemorySize((long)eightGiB));
+        Assert.Equal(eightGiB, WmiValues.RegistryMemorySize(BitConverter.GetBytes(eightGiB)));
+        Assert.Null(WmiValues.RegistryMemorySize("not a size"));
+        Assert.Null(WmiValues.RegistryMemorySize(0L));
+    }
+
+    [Fact]
     public void KnownMemoryTypesAreNamedAndUnknownAreUnavailable()
     {
         Assert.Equal("DDR4", WmiValues.MemoryTypeName(26));
