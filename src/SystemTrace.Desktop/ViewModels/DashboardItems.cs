@@ -33,7 +33,9 @@ public sealed record FindingItem(
     public bool CanUnresolve => State != FindingState.Active;
 }
 
-public sealed record CrashItem(string When, string Kind, string? StopCode, string Notes, string Evidence);
+/// <param name="DetectedAt">When Windows recorded the incident; used to find the recording before it.</param>
+/// <param name="HasRecording">A live recording ended within the hour before this incident.</param>
+public sealed record CrashItem(string When, string Kind, string? StopCode, string Notes, string Evidence, DateTimeOffset DetectedAt, bool HasRecording);
 
 public sealed record ConfigurationLine(string Label, string Value);
 

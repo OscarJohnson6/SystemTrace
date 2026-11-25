@@ -35,6 +35,8 @@ public sealed class RecorderTests : IDisposable
         Assert.True(final.SampleCount > 3, $"Expected several samples, got {final.SampleCount}.");
         Assert.Equal(final.SampleCount, session.SampleCount);
         Assert.Equal(final.SampleCount, store.CountSamples());
+        Assert.Equal(final.SampleCount, final.VerifiedSaved);
+        Assert.Equal(Path.GetFullPath(DatabasePath), final.DatabasePath);
         Assert.NotNull(session.StoppedAt);
     }
 
@@ -67,6 +69,30 @@ public sealed class RecorderTests : IDisposable
 
         Assert.False(recorder.IsRecording);
         Assert.Equal("sensor went away", statuses.Last.Error);
+    }
+
+    [Fact]
+    public async Task RecordingSurvivesOtherWritersOnTheSameDatabase()
+    {
+        // The dashboard writes (event import, snapshots, notes) through its own connections while a recording runs.
+        var statuses = new StatusLog();
+        var recorder = new Recorder(DatabasePath, () => new FakeSource(), statuses, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30));
+        recorder.Start();
+
+        for (var i = 0; i < 40; i++)
+        {
+            using var other = HistoryStore.Open(DatabasePath);
+            other.ImportEvents([new DiagnosticEvent("p", "System", 1, DateTimeOffset.Now, EventSeverity.Error, EventKind.ServiceFailure) { RecordId = i }]);
+            other.AddNote(DateTimeOffset.Now, $"note {i}");
+            await Task.Delay(10);
+        }
+
+        await recorder.StopAsync();
+
+        using var store = HistoryStore.Open(DatabasePath);
+        Assert.Null(statuses.Last.Error);
+        Assert.Equal(statuses.Last.SampleCount, store.CountSamples());
+        Assert.Equal(40, store.GetNotes().Count);
     }
 
     private sealed class FakeSource(int failAfter = int.MaxValue) : IMetricSource

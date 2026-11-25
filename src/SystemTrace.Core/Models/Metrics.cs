@@ -31,7 +31,40 @@ public static class MetricNames
 
     /// <summary>Average time per read or write, in milliseconds.</summary>
     public static string DiskLatency(string disk) => string.Create(CultureInfo.InvariantCulture, $"disk.{disk}.latency_ms");
+
+    private const double GiB = 1024.0 * 1024 * 1024;
+
+    /// <summary>How to show a metric: a readable label, a display unit, and a sort order that groups related metrics.</summary>
+    public static MetricDisplay Describe(string metric)
+    {
+        switch (metric)
+        {
+            case CpuTotal: return new("CPU total", "%", 1, true, 0);
+            case CpuBusiestCore: return new("Busiest CPU core", "%", 1, true, 1);
+            case MemoryUsed: return new("Memory in use", "%", 1, true, 2);
+            case MemoryAvailable: return new("Memory available", "GiB", GiB, false, 3);
+            case GpuUtilization: return new("GPU", "%", 1, true, 4);
+            case Gpu3D: return new("GPU 3D engine", "%", 1, true, 5);
+            case GpuDedicatedMemory: return new("VRAM in use", "GiB", GiB, false, 6);
+            case GpuSharedMemory: return new("Shared GPU memory", "GiB", GiB, false, 7);
+        }
+
+        // disk.<n>.active_percent and disk.<n>.latency_ms, ordered by disk number.
+        var parts = metric.Split('.');
+        if (parts is ["disk", var disk, var kind] && int.TryParse(disk, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        {
+            return kind == "active_percent"
+                ? new($"Disk {disk} active", "%", 1, true, 10 + (number * 2))
+                : new($"Disk {disk} response time", "ms", 1, false, 11 + (number * 2));
+        }
+
+        return new(metric, string.Empty, 1, false, 1000);
+    }
 }
+
+/// <param name="Divisor">Stored value ÷ divisor = displayed value (bytes → GiB).</param>
+/// <param name="IsPercent">Bounded 0–100, so charts share a fixed scale and "time at 90% or more" applies.</param>
+public sealed record MetricDisplay(string Label, string Unit, double Divisor, bool IsPercent, int Order);
 
 /// <summary>Every metric read at one moment. A metric the platform could not read is absent, never zero.</summary>
 public sealed record MetricSample(DateTimeOffset Timestamp, IReadOnlyDictionary<string, double> Values);

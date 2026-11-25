@@ -67,7 +67,8 @@ dotnet run --project src/SystemTrace.Desktop
 A dashboard with day/week/month timeline charts, findings that need attention (resolve or unresolve them in
 place), recent crashes, the current configuration, notes, and recurring events. **Live recording** samples
 CPU, memory, disk and GPU load every second and keeps the last 24 hours, so the minutes before a crash or
-freeze are preserved. All text can be selected and
+freeze are preserved. The **Recordings** tab charts each session, and a crash with a recording before it gets
+a "Show recorded load before this crash" button. From the CLI: `systemtrace recording [id]`. All text can be selected and
 copied. It uses the same history database as the CLI; add `-- --history-db test.db` to try things on a scratch copy.
 
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)

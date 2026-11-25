@@ -183,6 +183,20 @@ var compareCommand = new Command("compare", "Compare crashes, findings and confi
 compareCommand.SetAction((parseResult, cancellationToken) =>
     HistoryCommands.CompareAsync(parseResult.GetValue(compareTargetArgument)!, parseResult.GetValue(historyOption), cancellationToken));
 
+var recordingIdArgument = new Argument<long?>("id")
+{
+    Description = "A recording number from the list; omit it to list recordings.",
+    Arity = ArgumentArity.ZeroOrOne,
+};
+
+var recordingCommand = new Command("recording", "List live recordings, or summarize one: min, average and peak per metric.")
+{
+    recordingIdArgument,
+};
+
+recordingCommand.SetAction((parseResult, _) =>
+    HistoryCommands.ShowRecordingAsync(parseResult.GetValue(recordingIdArgument), parseResult.GetValue(historyOption)));
+
 var historyCommand = new Command("history", "Show what the local history database holds.");
 historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));
 
@@ -197,6 +211,7 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     unresolveCommand,
     noteCommand,
     compareCommand,
+    recordingCommand,
     historyCommand,
 };
 

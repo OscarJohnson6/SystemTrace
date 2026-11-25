@@ -52,9 +52,49 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     // The last loaded data, so toggling "Show resolved" re-renders without re-reading the logs.
     private EventOverview? _overview;
 
+    // Crashes (by detection time) with a live recording that ended in the hour before them.
+    private HashSet<DateTimeOffset> _crashesWithRecording = [];
+
+    /// <summary>The Recordings tab.</summary>
+    public RecordingsViewModel Recordings { get; }
+
+    /// <summary>0 = Dashboard, 1 = Recordings. Bound to the TabControl so commands can switch tabs.</summary>
+    [ObservableProperty]
+    public partial int SelectedTab { get; set; }
+
+    [RelayCommand]
+    private async Task ShowCrashRecordingAsync(CrashItem crash)
+    {
+        SelectedTab = 1;
+        await Recordings.ShowCrashAsync(crash.DetectedAt, crash.Kind);
+    }
+
+    // Runs on the refresh's background thread: one indexed range query per crash.
+    private static HashSet<DateTimeOffset> CrashesWithRecording(HistoryStore store, EventOverview? overview)
+    {
+        var result = new HashSet<DateTimeOffset>();
+        if (overview is null || store.CountSamples() == 0)
+        {
+            return result;
+        }
+
+        var sessions = store.GetRecordingSessions();
+        foreach (var crash in overview.Analysis.Crashes)
+        {
+            var (from, to) = CrashContext.QueryRange(crash.DetectedAt);
+            if (CrashContext.Find(crash.DetectedAt, store.GetSamples(from, to), sessions) is not null)
+            {
+                result.Add(crash.DetectedAt);
+            }
+        }
+
+        return result;
+    }
+
     public DashboardViewModel(string historyPath)
     {
         _historyPath = historyPath;
+        Recordings = new RecordingsViewModel(historyPath);
         SelectedWindow = WindowOptions[1];
         ResetNoteForm();
 
@@ -114,25 +154,35 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
     private void ShowRecorderStatus(RecorderStatus status)
     {
+        // A recording just ended: list it on the Recordings tab.
+        if (IsRecording && !status.IsRecording)
+        {
+            _ = Recordings.LoadSessionsAsync();
+        }
+
         IsRecording = status.IsRecording;
         if (status.StartedAt is not { } started)
         {
             return;
         }
 
+        // "Verified" counts come from reading the database back, not from what the recorder believes it wrote.
         if (status.IsRecording)
         {
             var elapsed = DateTimeOffset.Now - started;
-            var saved = status.LastSavedAt is { } at ? $" Last saved {at.LocalDateTime:HH:mm:ss}." : " Not saved yet (saves every 10 s).";
+            var saved = status.LastSavedAt is { } at
+                ? $" {status.VerifiedSaved} verified on disk as of {at.LocalDateTime:HH:mm:ss}."
+                : " Not saved yet (saves every 10 s).";
             RecordingStatus = $"Recording since {started.LocalDateTime:HH:mm:ss}: {status.SampleCount} samples over {Duration(elapsed)}.{saved}"
                 + (status.Latest is { } latest ? $"{Environment.NewLine}Latest: {DescribeSample(latest)}" : string.Empty);
         }
         else
         {
             var stopped = status.StoppedAt ?? DateTimeOffset.Now;
-            RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}.")
+            RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
                 + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
-                + $" ({Duration(stopped - started)}). Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
+                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {status.DatabasePath}."
+                + $" Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
         }
     }
 
@@ -291,18 +341,20 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
             // All of this blocks (event log, WMI, SQLite), so it runs on a background thread. After the
             // await, execution continues on the UI thread, where it is safe to update bound properties.
-            var (overview, snapshot, notes) = await Task.Run(
+            var (overview, snapshot, notes, recorded) = await Task.Run(
                 async () =>
                 {
                     using var store = HistoryStore.Open(_historyPath);
                     var overview = await EventOverviewLoader.LoadAsync(store, since, cancellationToken);
                     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
-                    return (overview, snapshot, store.GetNotes());
+                    return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview));
                 },
                 cancellationToken);
 
+            _crashesWithRecording = recorded;
             ShowConfiguration(snapshot);
+            await Recordings.LoadSessionsAsync();
             Replace(Notes, notes.OrderByDescending(n => n.At).Select(n => new NoteItem($"#{n.Id}", Format(n.At), n.Text)));
             _overview = overview;
             if (overview is null)
@@ -488,7 +540,9 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 Describe(c.Kind),
                 c.BugCheck?.ToString(),
                 string.Join(Environment.NewLine, c.Notes),
-                "Evidence: " + string.Join(", ", c.Evidence.Select(e => $"{ShortProvider(e.Provider)} {e.EventId}")))));
+                "Evidence: " + string.Join(", ", c.Evidence.Select(e => $"{ShortProvider(e.Provider)} {e.EventId}")),
+                c.DetectedAt,
+                _crashesWithRecording.Contains(c.DetectedAt))));
         HasCrashes = RecentCrashes.Count > 0;
 
         Replace(RecurringEvents, findings

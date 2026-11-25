@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SystemTrace.Desktop.ViewModels"
+        xmlns:controls="using:SystemTrace.Desktop.Controls"
         x:Class="SystemTrace.Desktop.Views.MainWindow"
         x:DataType="vm:DashboardViewModel"
         Title="SystemTrace"
@@ -87,6 +88,8 @@
         <SelectableTextBlock Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" />
       </StackPanel>
 
+      <TabControl SelectedIndex="{Binding SelectedTab}" Padding="0,8,0,0">
+      <TabItem Header="Dashboard">
       <ScrollViewer>
         <Grid ColumnDefinitions="3*,16,2*">
 
@@ -182,6 +185,9 @@
                         <SelectableTextBlock Text="{Binding Notes}" TextWrapping="Wrap"
                                              IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <SelectableTextBlock Classes="muted" Text="{Binding Evidence}" TextWrapping="Wrap" FontSize="12" />
+                        <Button Classes="small" Margin="0,4,0,0" Content="Show recorded load before this crash" IsVisible="{Binding HasRecording}"
+                                Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).ShowCrashRecordingCommand}"
+                                CommandParameter="{Binding}" />
                       </StackPanel>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -295,6 +301,96 @@
           </StackPanel>
         </Grid>
       </ScrollViewer>
+      </TabItem>
+
+      <!-- Recordings: what live recording captured, per session or for the minutes before a crash. -->
+      <TabItem Header="Recordings">
+        <Grid ColumnDefinitions="300,16,*" DataContext="{Binding Recordings}" x:DataType="vm:RecordingsViewModel">
+          <Border Classes="card" VerticalAlignment="Stretch">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Sessions" />
+              <TextBlock DockPanel.Dock="Top" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasSessions}"
+                         Text="No recordings yet. Start one from the Live recording card on the dashboard." />
+              <ListBox ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" Background="Transparent">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SessionItem">
+                    <StackPanel Margin="0,2">
+                      <TextBlock Text="{Binding Title}" />
+                      <TextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+
+          <ScrollViewer Grid.Column="2">
+            <StackPanel Spacing="16">
+              <Border Classes="card">
+                <StackPanel Spacing="4">
+                  <SelectableTextBlock Classes="heading" Margin="0" Text="{Binding Heading}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
+                  <SelectableTextBlock Classes="muted" Text="{Binding Subheading}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
+              <!-- One small line chart per metric, two per row. -->
+              <ItemsControl ItemsSource="{Binding Charts}" IsVisible="{Binding HasData}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="2" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MetricChartItem">
+                    <Border Classes="card" Margin="0,0,12,12">
+                      <StackPanel Spacing="4">
+                        <TextBlock FontWeight="SemiBold" Text="{Binding Label}" />
+                        <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Stats}" />
+                        <controls:LineChart Height="90" Margin="0,6,0,0" Values="{Binding Values}" Maximum="{Binding Maximum}"
+                                            Stroke="{Binding Stroke}" GridBrush="{DynamicResource MutedBrush}" />
+                        <Grid ColumnDefinitions="*,*">
+                          <TextBlock Classes="muted" FontSize="11" Text="{Binding StartLabel}" />
+                          <TextBlock Grid.Column="1" Classes="muted" FontSize="11" Text="{Binding EndLabel}" HorizontalAlignment="Right" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <!-- Every metric, including those without a chart. -->
+              <Border Classes="card" IsVisible="{Binding HasData}">
+                <StackPanel>
+                  <TextBlock Classes="heading" Text="Summary" />
+                  <Grid ColumnDefinitions="2*,*,*,*,*,*" Margin="0,0,0,4">
+                    <TextBlock Classes="columnHeader" Text="Metric" />
+                    <TextBlock Grid.Column="1" Classes="columnHeader" Text="Min" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="2" Classes="columnHeader" Text="Average" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="3" Classes="columnHeader" Text="Peak" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="4" Classes="columnHeader" Text="Peak at" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="5" Classes="columnHeader" Text="At 90% or more" HorizontalAlignment="Right" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding Summary}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SummaryRow">
+                        <Grid ColumnDefinitions="2*,*,*,*,*,*" Margin="0,2">
+                          <SelectableTextBlock Text="{Binding Label}" />
+                          <SelectableTextBlock Grid.Column="1" Text="{Binding Min}" HorizontalAlignment="Right" />
+                          <SelectableTextBlock Grid.Column="2" Text="{Binding Average}" HorizontalAlignment="Right" />
+                          <SelectableTextBlock Grid.Column="3" Text="{Binding Peak}" HorizontalAlignment="Right" />
+                          <SelectableTextBlock Grid.Column="4" Classes="muted" Text="{Binding PeakAt}" HorizontalAlignment="Right" />
+                          <SelectableTextBlock Grid.Column="5" Classes="muted" Text="{Binding High}" HorizontalAlignment="Right" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+      </TabControl>
     </DockPanel>
 
     <!-- Resolve dialog: drawn over everything, with a dimmed backdrop, while a finding is being resolved. -->

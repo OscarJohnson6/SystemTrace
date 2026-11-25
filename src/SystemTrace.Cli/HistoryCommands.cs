@@ -123,6 +123,48 @@ internal static class HistoryCommands
         return 0;
     }
 
+    /// <summary>Lists recording sessions, or summarizes one: minimum, average and peak of each metric.</summary>
+    public static async Task<int> ShowRecordingAsync(long? sessionId, string? historyPath)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var sessions = store.GetRecordingSessions();
+        if (sessionId is null)
+        {
+            if (sessions.Count == 0)
+            {
+                Console.WriteLine("No recordings yet. Start one in the desktop app's Live recording card.");
+            }
+
+            foreach (var s in sessions)
+            {
+                var end = s.StoppedAt is { } stopped ? TextFormat.DateTime(stopped) : "ended without stopping (crash or power loss?)";
+                Console.WriteLine($"  #{s.Id,-4} {TextFormat.DateTime(s.StartedAt)} .. {end}  {s.SampleCount} samples");
+            }
+
+            return 0;
+        }
+
+        if (sessions.FirstOrDefault(s => s.Id == sessionId) is not { } session)
+        {
+            return await FailAsync($"There is no recording #{sessionId}. List them with: systemtrace recording");
+        }
+
+        var samples = store.GetSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue);
+        Console.WriteLine($"Recording #{session.Id}: {TextFormat.DateTime(session.StartedAt)}, {samples.Count} samples kept"
+            + (session.StoppedAt is null ? ", ended without stopping" : string.Empty));
+        Console.WriteLine();
+        Console.WriteLine($"  {"Metric",-26} {"Min",9} {"Average",9} {"Peak",9}  {"Peak at",-8}  Time at or above {RecordingAnalysis.HighThreshold:0}%");
+        foreach (var m in RecordingAnalysis.Summarize(samples, session.Interval))
+        {
+            var unit = m.Display.Unit == "%" ? "%" : " " + m.Display.Unit;
+            string Value(double v) => string.Create(CultureInfo.InvariantCulture, $"{v:0.0}{unit}");
+            var high = m.Display.IsPercent ? string.Create(CultureInfo.InvariantCulture, $"{m.TimeAtOrAboveHigh.TotalSeconds:0} s") : "-";
+            Console.WriteLine($"  {m.Display.Label,-26} {Value(m.Min),9} {Value(m.Average),9} {Value(m.Max),9}  {m.MaxAt.LocalDateTime:HH:mm:ss}  {high}");
+        }
+
+        return 0;
+    }
+
     public static int ShowHistory(string? historyPath)
     {
         using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);

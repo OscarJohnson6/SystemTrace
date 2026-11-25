@@ -7,6 +7,11 @@ namespace SystemTrace.Services;
 /// <summary>What the recorder is doing, reported after every sample so a front end can show progress.</summary>
 /// <param name="Latest">The most recent sample's values, or null before the first one.</param>
 /// <param name="LastSavedAt">When samples were last written to the history; anything after that is still in memory.</param>
+/// <param name="VerifiedSaved">
+/// How many samples a separate connection can see in the database for this session: what is actually
+/// on disk, as opposed to what the recorder believes it wrote.
+/// </param>
+/// <param name="DatabasePath">The file being written to.</param>
 /// <param name="Error">Why recording stopped on its own, if it did.</param>
 public sealed record RecorderStatus(
     bool IsRecording,
@@ -15,6 +20,8 @@ public sealed record RecorderStatus(
     int SampleCount,
     IReadOnlyDictionary<string, double>? Latest,
     DateTimeOffset? LastSavedAt,
+    int VerifiedSaved,
+    string DatabasePath,
     string? Error);
 
 /// <summary>
@@ -24,6 +31,8 @@ public sealed record RecorderStatus(
 /// <remarks>
 /// Samples are buffered in memory and written every <see cref="SaveInterval"/>: a sudden power loss
 /// can lose at most that much. Writing every sample would cost a disk write per second instead.
+/// After each write the count is read back through a separate connection, so a write that didn't
+/// reach the file is reported instead of silently lost.
 /// </remarks>
 public sealed class Recorder : IDisposable
 {
@@ -47,7 +56,7 @@ public sealed class Recorder : IDisposable
         TimeSpan? interval = null,
         TimeSpan? saveInterval = null)
     {
-        _historyPath = historyPath;
+        _historyPath = Path.GetFullPath(historyPath);
         _createSource = createSource;
         _progress = progress;
         Interval = interval ?? DefaultInterval;
@@ -100,6 +109,7 @@ public sealed class Recorder : IDisposable
         var startedAt = DateTimeOffset.Now;
         var buffer = new List<MetricSample>();
         var count = 0;
+        var verified = 0;
         IReadOnlyDictionary<string, double>? latest = null;
         DateTimeOffset? savedAt = null;
         string? error = null;
@@ -107,7 +117,7 @@ public sealed class Recorder : IDisposable
         using var store = HistoryStore.Open(_historyPath);
         var session = store.StartRecordingSession(startedAt, Interval);
         store.PruneSamples(startedAt - Retention);
-        _progress?.Report(new RecorderStatus(true, startedAt, null, 0, null, null, null));
+        Report(true, null);
 
         try
         {
@@ -130,9 +140,10 @@ public sealed class Recorder : IDisposable
                     store.PruneSamples(now - Retention);
                     lastSave = now;
                     savedAt = now;
+                    verified = VerifySaved(session, count);
                 }
 
-                _progress?.Report(new RecorderStatus(true, startedAt, null, count, latest, savedAt, null));
+                Report(true, null);
             }
         }
         catch (OperationCanceledException)
@@ -148,9 +159,46 @@ public sealed class Recorder : IDisposable
         finally
         {
             var stoppedAt = DateTimeOffset.Now;
-            store.SaveSamples(session, buffer);
-            store.FinishRecordingSession(session, stoppedAt);
-            _progress?.Report(new RecorderStatus(false, startedAt, stoppedAt, count, latest, buffer.Count > 0 ? stoppedAt : savedAt, error));
+            try
+            {
+                store.SaveSamples(session, buffer);
+                store.FinishRecordingSession(session, stoppedAt);
+                if (buffer.Count > 0)
+                {
+                    savedAt = stoppedAt;
+                }
+
+                verified = VerifySaved(session, count);
+            }
+#pragma warning disable CA1031 // Same: the final save failing must be reported, not thrown from a finally block.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                error ??= ex.Message;
+            }
+
+            Report(false, stoppedAt);
         }
+
+        void Report(bool recording, DateTimeOffset? stopped) =>
+            _progress?.Report(new RecorderStatus(recording, startedAt, stopped, count, latest, savedAt, verified, _historyPath, error));
+    }
+
+    /// <summary>
+    /// Reads the session's stored count through a new connection, as any other program would see the file.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The database doesn't hold what was written.</exception>
+    private int VerifySaved(long session, int expected)
+    {
+        using var check = HistoryStore.Open(_historyPath);
+        var stored = check.GetSessionSampleCount(session);
+        if (stored != expected)
+        {
+            throw new InvalidOperationException(stored < 0
+                ? $"Recording session {session} is missing from {_historyPath} after saving."
+                : $"{expected} samples were saved but {_historyPath} holds {stored} for this recording.");
+        }
+
+        return stored;
     }
 }

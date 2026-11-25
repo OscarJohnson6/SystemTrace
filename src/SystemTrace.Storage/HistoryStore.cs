@@ -482,6 +482,15 @@ public sealed class HistoryStore : IDisposable
 
     public long CountSamples() => Scalar("SELECT COUNT(*) FROM samples");
 
+    /// <summary>The session's recorded sample count as stored, or -1 if the session doesn't exist in this database.</summary>
+    public int GetSessionSampleCount(long sessionId)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT sample_count FROM recording_sessions WHERE id = $session";
+        command.Parameters.AddWithValue("$session", sessionId);
+        return command.ExecuteScalar() is long count ? (int)count : -1;
+    }
+
     // ---- Helpers ----
 
     private void Migrate()
