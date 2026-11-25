@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Required by [LibraryImport] source-generated P/Invoke. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SystemTrace.Core\SystemTrace.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.0" />
+    <PackageReference Include="System.Management" Version="11.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Event parsing and interpretation are pure functions, tested with captured samples. -->
+    <InternalsVisibleTo Include="SystemTrace.Windows.Tests" />
+  </ItemGroup>
+
+</Project>

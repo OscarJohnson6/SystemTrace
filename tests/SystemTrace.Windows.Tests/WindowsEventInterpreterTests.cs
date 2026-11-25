@@ -1,0 +1,97 @@
+using SystemTrace.Core.Models;
+using SystemTrace.Windows.Events;
+
+namespace SystemTrace.Windows.Tests;
+
+public class WindowsEventInterpreterTests
+{
+    private static readonly DateTimeOffset Time = new(2026, 11, 24, 17, 12, 0, TimeSpan.FromHours(-6));
+
+    [Fact]
+    public void KernelPowerStopCodeIsDecimalAndParametersAreHex()
+    {
+        var result = Interpret("Microsoft-Windows-Kernel-Power", "System", 41, new()
+        {
+            ["BugcheckCode"] = "26",
+            ["BugcheckParameter1"] = "0x41792",
+            ["BugcheckParameter2"] = "0xffff83811116d1d0",
+            ["BugcheckParameter3"] = "0x1000000000",
+            ["BugcheckParameter4"] = "0x0",
+            ["PowerButtonTimestamp"] = "0",
+        });
+
+        Assert.Equal(new BugCheck(0x1A, 0x41792, 0xFFFF83811116D1D0, 0x1000000000, 0), result!.BugCheck);
+        Assert.False(result.PowerButtonPressed);
+    }
+
+    [Fact]
+    public void KernelPowerWithZeroStopCodeHasNoBugCheck()
+    {
+        var result = Interpret("Microsoft-Windows-Kernel-Power", "System", 41, new()
+        {
+            ["BugcheckCode"] = "0",
+            ["PowerButtonTimestamp"] = "134081234567890000",
+        });
+
+        Assert.Null(result!.BugCheck);
+        Assert.True(result.PowerButtonPressed);
+    }
+
+    [Fact]
+    public void BugCheckReportParsesStopCodeTextAndDumpPath()
+    {
+        var result = Interpret("Microsoft-Windows-WER-SystemErrorReporting", "System", 1001, new()
+        {
+            ["param1"] = "0x00000133 (0x0000000000000000, 0x0000000000000500, 0x0000000000000500, 0xfffff8077f3c63c8)",
+            ["param2"] = @"C:\WINDOWS\Minidump\111526-11781-01.dmp",
+            ["param3"] = "a1b2c3",
+        });
+
+        Assert.Equal(EventKind.BugCheckReport, result!.Kind);
+        Assert.Equal(new BugCheck(0x133, 0, 0x500, 0x500, 0xFFFFF8077F3C63C8), result.BugCheck);
+        Assert.Equal(@"C:\WINDOWS\Minidump\111526-11781-01.dmp", result.FilePath);
+    }
+
+    [Fact]
+    public void SameEventIdFromAnotherProviderIsNotCollected()
+    {
+        // Application-channel "Windows Error Reporting" 1001 is an ordinary fault bucket, not a bugcheck.
+        Assert.Null(Interpret("Windows Error Reporting", "Application", 1001, []));
+    }
+
+    [Theory]
+    [InlineData("RdClientAutoTrace-14980", "RdClientAutoTrace-*")]
+    [InlineData("PerfDiag Logger", "PerfDiag Logger")]
+    [InlineData("dc3a3596-71e1-45a3-b2ea-39ad5322fe51", "dc3a3596-71e1-45a3-b2ea-39ad5322fe51")]
+    public void TracingSessionProcessIdSuffixIsNormalized(string raw, string expected)
+    {
+        var result = Interpret("Microsoft-Windows-Kernel-EventTracing", WindowsEventCatalog.KernelEventTracingChannel, 2, new() { ["SessionName"] = raw });
+
+        Assert.Equal(expected, result!.Subject);
+        Assert.Equal(raw, result.Data["SessionName"]);
+    }
+
+    [Fact]
+    public void ClassicUnnamedFieldsAreReadByPosition()
+    {
+        var data = EventXml.ParseData("""
+            <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+              <System><Provider Name="Application Error" /><EventID>1000</EventID></System>
+              <EventData><Data>RainbowSix.exe</Data><Data>1.0.0.0</Data></EventData>
+            </Event>
+            """);
+
+        Assert.Equal("RainbowSix.exe", Interpret("Application Error", "Application", 1000, data)!.Subject);
+    }
+
+    [Fact]
+    public void XPathFiltersByEventIdAndUtcTime()
+    {
+        var xpath = WindowsEventCatalog.BuildXPath("Application", new DateTimeOffset(2026, 11, 17, 18, 0, 0, TimeSpan.FromHours(-6)));
+
+        Assert.Equal("*[System[(EventID=1000) and TimeCreated[@SystemTime>='2026-11-18T00:00:00.000Z']]]", xpath);
+    }
+
+    private static DiagnosticEvent? Interpret(string provider, string channel, int id, Dictionary<string, string> data) =>
+        WindowsEventInterpreter.Interpret(new RawWindowsEvent(provider, channel, id, Time, 1, 1, data, null));
+}

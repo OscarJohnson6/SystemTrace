@@ -1,0 +1,5 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Platform-neutral models and interfaces. Must never reference a platform project. -->
+
+</Project>

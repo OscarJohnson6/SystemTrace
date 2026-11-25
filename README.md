@@ -1,0 +1,52 @@
+# SystemTrace
+
+Cross-platform (Windows and Debian-family Linux) system diagnostics: identify the
+machine, collect evidence of failures, correlate events chronologically, and export
+structured reports.
+
+SystemTrace is **read-only**: it does not modify your system, and it makes no network
+connections by default. Anything a platform doesn't report is shown as `Unavailable`
+rather than guessed.
+
+> Early development. Currently implemented:
+>
+> - `systemtrace info`: identify the machine.
+> - `systemtrace config`: snapshot firmware, memory modules (speed, voltage, part number) and GPU drivers.
+> - `systemtrace events --since 7d`: crashes and unexpected shutdowns (one incident per crash, however many
+>   log records it produced), recurring stop-code signatures, and recurring errors. Windows only so far;
+>   needs no administrator rights.
+>
+> Every command accepts `--json`.
+
+## Layout
+
+| Project | Purpose |
+| --- | --- |
+| `src/SystemTrace.Core` | Platform-neutral models and interfaces |
+| `src/SystemTrace.Windows` | Windows implementations (registry, Win32 APIs) |
+| `src/SystemTrace.Linux` | Linux implementations (`/proc`, `/sys`, `/etc/os-release`) |
+| `src/SystemTrace.Cli` | `systemtrace` command-line tool; the only project that picks a platform |
+| `tests/*` | xUnit tests; Linux parsers are tested against captured file samples, so they run on Windows too |
+
+## Build and run
+
+Requires the .NET 10 SDK.
+
+```bash
+dotnet build
+dotnet test
+dotnet run --project src/SystemTrace.Cli -- info
+dotnet run --project src/SystemTrace.Cli -- info --json
+dotnet run --project src/SystemTrace.Cli -- config
+dotnet run --project src/SystemTrace.Cli -- events --since 30d
+```
+
+## Running on a Raspberry Pi (or any 64-bit ARM Linux)
+
+Publish a self-contained single file on your development machine; the Pi does not need .NET installed.
+
+```bash
+dotnet publish src/SystemTrace.Cli -c Release -r linux-arm64 --self-contained -p:PublishSingleFile=true -o publish/linux-arm64
+scp publish/linux-arm64/systemtrace pi@raspberrypi.local:~/
+ssh pi@raspberrypi.local 'chmod +x ~/systemtrace && ~/systemtrace info'
+```

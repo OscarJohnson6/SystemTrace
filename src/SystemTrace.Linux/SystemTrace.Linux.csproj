@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\SystemTrace.Core\SystemTrace.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Parsers stay internal but are unit-tested directly; this lets them run on Windows too. -->
+    <InternalsVisibleTo Include="SystemTrace.Linux.Tests" />
+  </ItemGroup>
+
+</Project>

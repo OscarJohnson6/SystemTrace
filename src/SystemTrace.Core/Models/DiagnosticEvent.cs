@@ -1,0 +1,78 @@
+namespace SystemTrace.Core.Models;
+
+public enum EventSeverity
+{
+    Unknown,
+    Verbose,
+    Information,
+    Warning,
+    Error,
+    Critical,
+}
+
+/// <summary>
+/// What a recognized event means, independent of how the platform identifies it.
+/// The platform layer maps (provider, channel, event ID) to a kind; event IDs alone are
+/// never enough, because unrelated providers reuse the same numbers.
+/// </summary>
+public enum EventKind
+{
+    /// <summary>The system restarted without shutting down cleanly (Windows: Kernel-Power 41).</summary>
+    UnexpectedShutdown,
+
+    /// <summary>The event log noticed the previous shutdown was unexpected (Windows: EventLog 6008).</summary>
+    DirtyShutdown,
+
+    /// <summary>A kernel crash was reported after restarting, with its stop code (Windows: WER-SystemErrorReporting 1001).</summary>
+    BugCheckReport,
+
+    /// <summary>A process or user asked for a shutdown or restart (Windows: User32 1074).</summary>
+    RequestedShutdown,
+
+    /// <summary>The OS reported whether a crash dump was written (Windows: volmgr 161/162).</summary>
+    CrashDumpStatus,
+
+    /// <summary>Firmware or hardware reported an error (Windows: WHEA-Logger 17/18/19).</summary>
+    HardwareError,
+
+    /// <summary>The display driver stopped responding and was reset (Windows: Display 4101).</summary>
+    DisplayDriverRecovery,
+
+    ApplicationCrash,
+    UpdateFailure,
+    TracingSessionFailure,
+    ServiceFailure,
+}
+
+/// <summary>A normalized OS log record that SystemTrace recognized as diagnostically relevant.</summary>
+public sealed record DiagnosticEvent(
+    string Provider,
+    string Channel,
+    int EventId,
+    DateTimeOffset Timestamp,
+    EventSeverity Severity,
+    EventKind Kind)
+{
+    private static readonly IReadOnlyDictionary<string, string> EmptyData = new Dictionary<string, string>();
+
+    /// <summary>The platform's own record identifier, so evidence can be traced back to the original log.</summary>
+    public long? RecordId { get; init; }
+
+    /// <summary>What the event is about: an application, service, tracing session, update or driver name.</summary>
+    public string? Subject { get; init; }
+
+    /// <summary>The stop code, when the event reports a kernel crash.</summary>
+    public BugCheck? BugCheck { get; init; }
+
+    /// <summary>A file the event refers to, such as a crash dump.</summary>
+    public string? FilePath { get; init; }
+
+    /// <summary>The power button was held to force the shutdown (Windows: Kernel-Power 41 PowerButtonTimestamp).</summary>
+    public bool PowerButtonPressed { get; init; }
+
+    /// <summary>The OS's own rendered message, kept as original evidence. Null if it could not be rendered.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>The raw event fields as the OS recorded them.</summary>
+    public IReadOnlyDictionary<string, string> Data { get; init; } = EmptyData;
+}
