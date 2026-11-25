@@ -32,6 +32,8 @@ rather than guessed.
 
 ## Layout
 
+How it all fits together, and why: [docs/architecture.md](docs/architecture.md).
+
 | Project | Purpose |
 | --- | --- |
 | `src/SystemTrace.Core` | Platform-neutral models and interfaces |

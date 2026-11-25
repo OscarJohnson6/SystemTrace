@@ -1,0 +1,129 @@
+# SystemTrace architecture
+
+How SystemTrace is built and why. Written for someone coming to C# from Java, JavaScript or Python.
+
+## 1. The big picture
+
+```
+                 SystemTrace.Cli  (later: SystemTrace.Desktop, the Avalonia GUI)
+                 commands, text/JSON output; the only part that picks a platform
+                        |                         |
+          +-------------+-------------+           |
+          v                           v           v
+  SystemTrace.Windows         SystemTrace.Linux    SystemTrace.Storage
+  event logs, WMI, registry   /proc, /sys          SQLite history
+          |                           |           |
+          +-------------+-------------+-----------+
+                        v
+                 SystemTrace.Core
+     models, interfaces, analysis, reporting (no OS code, no database)
+```
+
+The one rule that matters: **dependencies only point down, toward Core.** Core knows nothing about Windows, Linux, SQLite or the console.
+
+- **Most of the logic can be tested without a real PC.** Crash grouping, signatures, findings and comparisons are all in Core, so tests feed them made-up events.
+- **The GUI reuses everything.** Avalonia calls the same Core and Storage code as the CLI. Only the screens are new.
+- **Linux is just another implementation.** `ISystemInfoProvider` has a Windows and a Linux version, and Core doesn't care which one it gets.
+
+[PlatformServices.cs](../src/SystemTrace.Cli/PlatformServices.cs) is the only place that picks one, with `OperatingSystem.IsWindows()`.
+
+## 2. Core: the models
+
+Files: [Models/](../src/SystemTrace.Core/Models/).
+
+**Records instead of classes.** `public sealed record BugCheck(uint Code, ulong Parameter1, ...)` gives you a constructor, properties, equality and `ToString` in one line, like a Java record. Records are immutable, so to change one value you make a modified copy with `event with { Subject = "x" }`. The interpreter builds each event this way, and the tests use it constantly.
+
+**Null means "not reported".** Nullable reference types are turned on in [Directory.Build.props](../Directory.Build.props), so `string?` and `string` are different types and the compiler warns if you might use a null. Every model follows one rule: if the OS didn't report a value, it's `null`, shown as "Unavailable", and never guessed. That builds the "evidence before conclusions" principle into the type system.
+
+**What happens to an event:**
+
+1. [DiagnosticEvent.cs](../src/SystemTrace.Core/Models/DiagnosticEvent.cs): one normalized log record. It holds the provider, channel and ID; an `EventKind` saying what it means (such as `UnexpectedShutdown`); optional parsed fields like `BugCheck`; and the raw `Data` and `Message` as evidence.
+2. [Incidents.cs](../src/SystemTrace.Core/Models/Incidents.cs): a `CrashIncident` groups several events into one crash, and its `CrashKind` is the classification.
+3. [Findings.cs](../src/SystemTrace.Core/Models/Findings.cs): a `Finding` is something recurring you can resolve, such as a crash signature, unexplained shutdowns, or a repeated event.
+
+## 3. Core: the analysis
+
+All of this is in [Analysis/](../src/SystemTrace.Core/Analysis/), written as `static` methods on plain data. Given the same input they always give the same output, which makes them easy to test.
+
+### Grouping crash records ([EventAnalyzer.cs](../src/SystemTrace.Core/Analysis/EventAnalyzer.cs))
+
+One crash leaves four or five records: Kernel-Power 41 and EventLog 6008 at boot, the bugcheck report about a minute later, and volmgr's dump status.
+
+1. **Anchors:** records that mean "the system restarted" form clusters. A new cluster starts if more than 10 minutes pass, or if a kind repeats (two Kernel-Power 41s are two restarts, however close together).
+2. **Supporting records** (dump status, WHEA errors, display resets, restart requests) attach to the *nearest* incident. Real data showed why: with "first match", two crashes six minutes apart gave both dump records to the earlier crash.
+3. **Classification:** a stop code means `KernelCrash`. Otherwise, a power-button press means `ForcedPowerOff`. Otherwise it's `UnexplainedShutdown`. The tool never upgrades a guess into a diagnosis.
+4. **Notes** state only facts about that incident, like "dump write failed" or "restart was requested 6 minutes before". The general meaning of each kind is defined once, in the report's definitions.
+
+### Signatures ([BugCheck.cs](../src/SystemTrace.Core/Models/BugCheck.cs))
+
+For stop codes like 0x1A and 0x133, the first parameter names the failure subtype, so the signature includes it (`0x1A/0x41792`). For others, like 0xF7, the first parameter is an address that differs on every crash, so the code alone is the signature. Without that distinction, crashes that are really the same wouldn't group together, or unrelated ones would.
+
+### Resolutions ([FindingReview.cs](../src/SystemTrace.Core/Analysis/FindingReview.cs))
+
+Each finding has a stable key like `crash:0x1A/0x41792`. The short ID is the first 6 characters of a SHA-256 hash of that key, so it's the same on every run and needs no database. Checking a resolution is plain arithmetic: count occurrences after the resolution date. If any exist, the finding is `Recurred`.
+
+### Comparing before and after ([BeforeAfterComparison.cs](../src/SystemTrace.Core/Analysis/BeforeAfterComparison.cs), [SnapshotDiff.cs](../src/SystemTrace.Core/Analysis/SnapshotDiff.cs))
+
+Counts are split at the note's date. Rates are withheld if either period is under 14 days, because an intermittent problem can easily go that long without occurring. The snapshot diff converts both snapshots to JSON and compares them field by field, so new fields added to the models later get compared automatically.
+
+### LINQ
+
+Most of the analysis is written in LINQ. Calls like `.Where().GroupBy().Select().OrderBy()` work like Java streams or JS array methods, but lazily: nothing runs until something like `.ToList()` asks for results.
+
+## 4. Windows: reading the OS
+
+[SystemTrace.Windows/](../src/SystemTrace.Windows/) is the most Windows-specific part.
+
+- **[WindowsEventCatalog.cs](../src/SystemTrace.Windows/Events/WindowsEventCatalog.cs) is the table of events SystemTrace collects.** Each entry is matched on provider, channel and ID together: ID 1001 alone could be a bugcheck report or an ordinary app fault bucket. Adding a new event type is one line here.
+- **[WindowsEventLogProvider.cs](../src/SystemTrace.Windows/Events/WindowsEventLogProvider.cs) reads the logs.** It sends Windows an XPath filter on ID and time, so Windows does the filtering instead of returning every record. Each log reports whether it was read, not found, or denied, so a log that couldn't be read never looks like a log with no errors.
+- **[WindowsEventInterpreter.cs](../src/SystemTrace.Windows/Events/WindowsEventInterpreter.cs) handles Windows' field formats.** Kernel-Power stores the stop code in decimal (`26`) but its parameters in hex (`0x41792`). WER stores everything as one string, parsed with a regex. Newer providers name their fields; older ones like Application Error only give positions, so lookups try the name and then the position. Keeping this separate from log reading means tests can feed it fake records.
+- **[Kernel32.cs](../src/SystemTrace.Windows/Interop/Kernel32.cs) is P/Invoke: calling a C function in a Windows DLL directly.** The `[StructLayout(Sequential)]` struct must match the C struct's memory layout exactly. `[LibraryImport]` is a source generator: the compiler writes the conversion code between C# and C.
+- **[WindowsConfigurationProvider.cs](../src/SystemTrace.Windows/Configuration/WindowsConfigurationProvider.cs) uses WMI**, Windows' query interface for hardware (`SELECT ... FROM Win32_PhysicalMemory`). WMI objects hold resources outside .NET, so each one is disposed with `using` as soon as it's been read. Testing XMP on and off showed two fields can't be trusted on every board (SMBIOS speed and voltage), and the labels say so.
+- **`[SupportedOSPlatform("windows")]`** marks Windows-only code. With warnings treated as errors, the build fails if Windows-only code can be reached from shared code without an OS check.
+
+## 5. Storage: the SQLite history
+
+File: [HistoryStore.cs](../src/SystemTrace.Storage/HistoryStore.cs). Default location: `%LOCALAPPDATA%\SystemTrace\history.db`.
+
+- **Raw events are stored; incidents and findings are not.** They're rebuilt from events on every run, so improving the grouping rules automatically reinterprets old history.
+- **Duplicates are skipped by the database.** A rule makes channel + record ID + timestamp unique, and inserts use `INSERT OR IGNORE`, so syncing can overlap by an hour without creating duplicates.
+- **Times are stored as UTC ticks plus the original time-zone offset.** UTC sorts correctly across daylight-saving changes, and the offset lets times display as they appeared locally.
+- **Migrations:** `PRAGMA user_version` records the schema version. Each entry in `Migrations` upgrades it by one, and old entries are never edited, so future versions can change the database without breaking old ones.
+- **Parameters (`$provider`, `$channel`) are used for every value**, never string building, which is how you avoid SQL injection.
+
+## 6. CLI and report
+
+- [Program.cs](../src/SystemTrace.Cli/Program.cs) only defines commands and options with System.CommandLine, then calls a handler: [EventsCommand.cs](../src/SystemTrace.Cli/EventsCommand.cs), [HistoryCommands.cs](../src/SystemTrace.Cli/HistoryCommands.cs) and [ReportCommand.cs](../src/SystemTrace.Cli/ReportCommand.cs).
+- **`async`/`await`** works like JS's: `await` frees the thread while waiting. Event log reading and WMI are blocking calls, so they run inside `Task.Run`. That matters in the GUI, where blocking would freeze the window.
+- **The report** ([ReportBuilder.cs](../src/SystemTrace.Core/Reporting/ReportBuilder.cs)) includes its own definitions and the original records with record IDs, so a reader can check every claim. Stop codes are written as hex strings because 64-bit numbers get rounded by many JSON readers. Redaction ([ReportRedactor.cs](../src/SystemTrace.Core/Reporting/ReportRedactor.cs)) works on the finished JSON text, so it catches names inside paths and messages too.
+
+## 7. Tests
+
+Each test covers a rule:
+
+- **Core** tests build fake events. The `Restart(...)` helper in [EventAnalyzerTests.cs](../tests/SystemTrace.Core.Tests/EventAnalyzerTests.cs) produces what Windows logs for one crash.
+- **Windows** tests use field values copied from real logs.
+- **Storage** tests use a real SQLite file in a temp folder, deleted afterwards.
+
+None of them needs a real crash, admin rights, or a particular PC.
+
+## 8. Known weak spots
+
+Roughly in order of importance:
+
+1. **Stored events keep their interpreted fields.** If the interpreter improves (say, a better WHEA subject), old rows keep the old value. Fix: reinterpret from the stored raw `Data`, or add `history rebuild`.
+2. **New catalog entries don't backfill.** Sync resumes from the newest stored event, so an event type added later is only collected from then on. The same rebuild fixes this.
+3. **The 10-minute window is a heuristic.** If the PC sits at the login screen for a long time, the bugcheck report could arrive late and split off into its own incident.
+4. **`compare` uses all history as "before"**, which can mix in periods with unrelated problems. It needs a `--before 30d` option.
+5. **Finding keys include Windows' text**, such as the PCI device string. If Windows changes that text, the finding gets a new ID.
+6. **The formatting code is console-only.** The GUI needs view models instead, but the data comes from Core, so that's new code rather than a rewrite.
+
+## 9. Where Avalonia fits
+
+Avalonia uses **MVVM** (Model-View-ViewModel):
+
+- **Models** are what Core already has.
+- **ViewModels** are C# classes holding what a screen shows, such as a list of findings or a "loading" flag. They call Core and Storage just like the CLI handlers do.
+- **Views** are `.axaml` files (XAML layouts) that *bind* to ViewModel properties. When a property changes, the screen updates itself. This is similar to React state, but declared in markup instead of re-rendering in code.
+
+A dashboard ViewModel does what `EventsCommand` does: sync, load, analyze, review. The difference is that it exposes the results as properties for the screen instead of printing them.
