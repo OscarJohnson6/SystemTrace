@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace SystemTrace.Core.Models;
 
 /// <summary>A Windows stop code ("blue screen") and its four parameters.</summary>
+[JsonConverter(typeof(BugCheckJsonConverter))]
 public sealed record BugCheck(uint Code, ulong Parameter1, ulong Parameter2, ulong Parameter3, ulong Parameter4)
 {
     // https://learn.microsoft.com/windows-hardware/drivers/debugger/bug-check-code-reference2

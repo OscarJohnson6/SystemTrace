@@ -1,0 +1,81 @@
+using System.Globalization;
+using SystemTrace.Core.Analysis;
+using SystemTrace.Core.Models;
+
+namespace SystemTrace.Core.Reporting;
+
+public static class ReportBuilder
+{
+    public const int SchemaVersion = 1;
+
+    public static IReadOnlyDictionary<string, string> Definitions { get; } = new Dictionary<string, string>
+    {
+        ["null"] = "A null value means the operating system did not report it. SystemTrace never estimates or invents missing values.",
+        ["eventSources"] = "Every log SystemTrace tried to read and the outcome. A log that could not be read is not evidence that nothing happened.",
+        ["detectedAt"] = "When Windows recorded the incident, normally during the boot after the failure. The failure itself happened shortly before.",
+        ["evidence"] = "The original log records grouped into an incident, with their record IDs, so each finding can be checked in Event Viewer.",
+        ["grouping"] = string.Create(
+            CultureInfo.InvariantCulture,
+            $"Records within {EventAnalyzer.IncidentWindow.TotalMinutes:0} minutes of the same restart are grouped into one incident. Grouping shows they occurred together, not that one caused another."),
+        [nameof(CrashKind.KernelCrash)] = "Windows recorded a stop code (a blue screen). The crash is confirmed; its root cause is not.",
+        [nameof(CrashKind.ForcedPowerOff)] = "No stop code, and the power button was held to turn the system off. Usually means the system had stopped responding.",
+        [nameof(CrashKind.UnexplainedShutdown)] = "No stop code and no power-button press. Consistent with power loss (e.g. a failing power supply), a hard hang, or a crash Windows could not record. The logs cannot distinguish these.",
+        ["signature"] = "Crashes with the same signature have the same stop code and, for stop codes where the first parameter names the failure subtype (such as 0x1A and 0x133), the same subtype. Matching signatures suggest a recurring cause but do not identify it.",
+        ["bugCheck.parameters"] = "Stop-code parameters are hex strings because their 64-bit values exceed what many JSON readers can represent exactly as numbers.",
+        ["recurringEvents"] = "Repeated events that are not crashes, grouped by kind and subject. Only counts and dates are included, not each record.",
+        ["memoryModules.configuredVoltageMillivolts"] = "As reported by the firmware. Many boards report the module default even when an XMP profile applies a higher voltage.",
+    };
+
+    public static DiagnosticReport Build(
+        ConfigurationSnapshot configuration,
+        EventCollectionResult events,
+        EventAnalysis analysis,
+        string toolVersion,
+        DateTimeOffset generatedAt,
+        bool redacted)
+    {
+        // Number oldest-first so IDs read as a timeline; references below use the same map.
+        var ordered = analysis.Crashes.OrderBy(c => c.DetectedAt).ToList();
+        // By reference: two incidents can be value-equal records yet still be different crashes.
+        var ids = new Dictionary<CrashIncident, string>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ids[ordered[i]] = string.Create(CultureInfo.InvariantCulture, $"CRASH-{i + 1:000}");
+        }
+
+        var crashes = ordered.Select(c => new ReportCrash(
+                ids[c],
+                c.Kind,
+                c.DetectedAt,
+                c.BugCheck,
+                c.DumpPath,
+                c.Notes,
+                c.Evidence.Select(ToEvidence).ToList()))
+            .ToList();
+
+        var signatures = analysis.CrashSignatures.Select(s => new ReportSignature(
+                s.Signature,
+                s.Name,
+                s.Count,
+                s.FirstSeen,
+                s.LastSeen,
+                s.Incidents.OrderBy(i => i.DetectedAt).Select(i => ids[i]).ToList()))
+            .ToList();
+
+        return new DiagnosticReport(
+            SchemaVersion,
+            new ReportTool("SystemTrace", toolVersion),
+            generatedAt,
+            new ReportWindow(events.Since, generatedAt),
+            redacted,
+            Definitions,
+            configuration,
+            events.Sources,
+            crashes,
+            signatures,
+            analysis.EventGroups);
+    }
+
+    private static ReportEvidence ToEvidence(DiagnosticEvent e) =>
+        new(e.Provider, e.Channel, e.EventId, e.RecordId, e.Timestamp, e.Severity, e.Kind, e.Message, e.Data);
+}

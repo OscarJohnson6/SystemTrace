@@ -15,8 +15,11 @@ rather than guessed.
 > - `systemtrace events --since 7d`: crashes and unexpected shutdowns (one incident per crash, however many
 >   log records it produced), recurring stop-code signatures, and recurring errors. Windows only so far;
 >   needs no administrator rights.
+> - `systemtrace report --since 60d [--redact] [-o file.json]`: everything above in one self-contained
+>   JSON file, with definitions of its terms and the original log records behind each finding. Suitable
+>   for sharing or for review by a language model. `--redact` replaces the machine and user names.
 >
-> Every command accepts `--json`.
+> `info`, `config` and `events` also accept `--json`.
 
 ## Layout
 

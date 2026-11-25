@@ -90,11 +90,40 @@ eventsCommand.SetAction(async (parseResult, cancellationToken) =>
     return 0;
 });
 
+var outputOption = new Option<string>("--output", "-o")
+{
+    Description = "File to write. Defaults to systemtrace-report-<date>-<time>.json in the current folder.",
+};
+
+var redactOption = new Option<bool>("--redact")
+{
+    Description = "Replace the machine name and user name everywhere in the report, including file paths.",
+};
+
+var reportCommand = new Command("report", "Write one JSON file with system info, configuration, crashes and recurring errors.")
+{
+    sinceOption,
+    outputOption,
+    redactOption,
+};
+
+reportCommand.SetAction(async (parseResult, cancellationToken) =>
+{
+    if (!SinceParser.TryParse(parseResult.GetValue(sinceOption), DateTimeOffset.Now, out var since))
+    {
+        await Console.Error.WriteLineAsync("Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.");
+        return 2;
+    }
+
+    return await ReportCommand.RunAsync(since, parseResult.GetValue(outputOption), parseResult.GetValue(redactOption), cancellationToken);
+});
+
 var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostics.")
 {
     infoCommand,
     configCommand,
     eventsCommand,
+    reportCommand,
 };
 
 return await rootCommand.Parse(args).InvokeAsync();

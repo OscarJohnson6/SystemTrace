@@ -2,6 +2,8 @@
   <!-- Settings shared by every project in the repository. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Reported in exports. The SDK appends the git commit, e.g. 0.1.0+83b02a4..., so a report names the exact build. -->
+    <Version>0.1.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
