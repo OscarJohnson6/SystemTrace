@@ -23,7 +23,8 @@ public static class ReportBuilder
         ["signature"] = "Crashes with the same signature have the same stop code and, for stop codes where the first parameter names the failure subtype (such as 0x1A and 0x133), the same subtype. Matching signatures suggest a recurring cause but do not identify it.",
         ["bugCheck.parameters"] = "Stop-code parameters are hex strings because their 64-bit values exceed what many JSON readers can represent exactly as numbers.",
         ["recurringEvents"] = "Repeated events that are not crashes, grouped by kind and subject. Only counts and dates are included, not each record.",
-        ["memoryModules.configuredVoltageMillivolts"] = "As reported by the firmware. Many boards report the module default even when an XMP profile applies a higher voltage.",
+        ["memoryModules.configuredVoltageMillivolts"] = "As reported by the firmware. Some boards report the module default (1200 mV for DDR4) even when an XMP profile applies a higher voltage.",
+        ["memoryModules.smbiosSpeedMts"] = "The firmware's SMBIOS speed field. Nominally the module's maximum, but some boards report the current speed instead, so do not treat it as a rating; configuredSpeedMts is the running speed.",
     };
 
     public static DiagnosticReport Build(

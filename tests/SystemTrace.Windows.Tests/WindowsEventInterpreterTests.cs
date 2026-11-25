@@ -72,6 +72,34 @@ public class WindowsEventInterpreterTests
     }
 
     [Fact]
+    public void ShutdownRequestRecordsProcessAndReasonWithoutMachineName()
+    {
+        // Field values as recorded on a real system.
+        var result = Interpret("User32", "System", 1074, new()
+        {
+            ["param1"] = @"C:\WINDOWS\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe (DESKTOP-ABC1234)",
+            ["param3"] = "Other (Unplanned)",
+            ["param5"] = "restart",
+        });
+
+        Assert.Equal(@"C:\WINDOWS\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe", result!.Subject);
+        Assert.Equal("restart: Other (Unplanned)", result.Detail);
+    }
+
+    [Fact]
+    public void PcieHardwareErrorNamesTheReportingDevice()
+    {
+        var result = Interpret("Microsoft-Windows-WHEA-Logger", "System", 17, new()
+        {
+            ["ErrorSource"] = "4",
+            ["PrimaryDeviceName"] = @"PCI\VEN_8086&DEV_1234&SUBSYS_00000000&REV_F0",
+            ["SecondaryDeviceName"] = "",
+        });
+
+        Assert.Equal(@"PCI\VEN_8086&DEV_1234&SUBSYS_00000000&REV_F0", result!.Subject);
+    }
+
+    [Fact]
     public void ClassicUnnamedFieldsAreReadByPosition()
     {
         var data = EventXml.ParseData("""

@@ -40,10 +40,15 @@ internal static class ConfigOutput
         var running = module.ConfiguredSpeedMts is { } configured
             ? string.Create(CultureInfo.InvariantCulture, $"running {configured} MT/s")
             : "running speed unavailable";
-        var rated = module.RatedSpeedMts is { } r ? string.Create(CultureInfo.InvariantCulture, $"(rated {r})") : null;
-        var voltage = module.ConfiguredVoltageMillivolts is { } mv ? string.Create(CultureInfo.InvariantCulture, $"at {mv} mV") : null;
+        // Only worth showing when it disagrees with the running speed; it is not a reliable rating.
+        var smbios = module.SmbiosSpeedMts is { } s && s != module.ConfiguredSpeedMts
+            ? string.Create(CultureInfo.InvariantCulture, $"(SMBIOS speed {s})")
+            : null;
+        var voltage = module.ConfiguredVoltageMillivolts is { } mv
+            ? string.Create(CultureInfo.InvariantCulture, $"{mv} mV as reported")
+            : null;
 
-        return Join(module.MemoryType, TextFormat.Bytes(module.CapacityBytes), running, rated, voltage, module.Manufacturer, module.PartNumber)
+        return Join(module.MemoryType, TextFormat.Bytes(module.CapacityBytes), running, smbios, voltage, module.Manufacturer, module.PartNumber)
             ?? TextFormat.Unavailable;
     }
 

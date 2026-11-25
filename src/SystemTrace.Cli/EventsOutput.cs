@@ -1,4 +1,5 @@
 using SystemTrace.Core.Models;
+using SystemTrace.Core.Reporting;
 
 namespace SystemTrace.Cli;
 
@@ -31,7 +32,10 @@ internal static class EventsOutput
 
     private static void WriteCrashes(TextWriter writer, IReadOnlyList<CrashIncident> crashes)
     {
-        writer.WriteLine($"Crashes and unexpected shutdowns: {crashes.Count}");
+        var byKind = crashes.GroupBy(c => c.Kind).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Describe(g.Key).ToLowerInvariant()}");
+        writer.WriteLine(crashes.Count == 0
+            ? "Crashes and unexpected shutdowns: none"
+            : $"Crashes and unexpected shutdowns: {crashes.Count} ({string.Join(", ", byKind)}), newest first");
         foreach (var crash in crashes.OrderByDescending(c => c.DetectedAt))
         {
             var summary = crash.BugCheck?.ToString() ?? string.Empty;
@@ -47,7 +51,15 @@ internal static class EventsOutput
 
         if (crashes.Count > 0)
         {
-            writer.WriteLine("  Times are when Windows recorded each incident after restarting; the failure itself happened shortly before.");
+            // The general meaning of each kind, once, instead of on every incident.
+            writer.WriteLine();
+            writer.WriteLine("  What these mean:");
+            foreach (var kind in crashes.Select(c => c.Kind).Distinct().Order())
+            {
+                writer.WriteLine($"    {Describe(kind)}: {ReportBuilder.Definitions[kind.ToString()]}");
+            }
+
+            writer.WriteLine($"    Times: {ReportBuilder.Definitions["detectedAt"]}");
         }
 
         writer.WriteLine();

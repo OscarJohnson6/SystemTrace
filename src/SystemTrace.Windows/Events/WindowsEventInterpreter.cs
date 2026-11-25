@@ -53,7 +53,13 @@ internal static partial class WindowsEventInterpreter
             },
             EventKind.ApplicationCrash => result with { Subject = Get(data, "AppName", "0") },
             EventKind.ServiceFailure => result with { Subject = Get(data, "param1", "0") },
-            EventKind.RequestedShutdown => result with { Subject = Get(data, "param1", "0") },
+            EventKind.RequestedShutdown => result with
+            {
+                Subject = StripMachineSuffix(Get(data, "param1", "0")),
+                Detail = DescribeShutdownRequest(Get(data, "param5", "4"), Get(data, "param3", "2")),
+            },
+            // PCIe errors (the usual WHEA 17) name the reporting device; other error sources may not.
+            EventKind.HardwareError => result with { Subject = NullIfEmpty(Get(data, "PrimaryDeviceName")) },
             EventKind.TracingSessionFailure => result with { Subject = NormalizeSessionName(Get(data, "SessionName", "0")) },
             EventKind.UpdateFailure => result with { Subject = Get(data, "updateTitle", "1") },
             EventKind.DisplayDriverRecovery => result with { Subject = Get(data, "0") },
@@ -138,6 +144,22 @@ internal static partial class WindowsEventInterpreter
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>User32 1074 appends the machine name: "C:\...\shutdown.exe (DESKTOP-ABC)".</summary>
+    internal static string? StripMachineSuffix(string? process) =>
+        NullIfEmpty(process is null ? null : TrailingParenthesesPattern().Replace(process, string.Empty));
+
+    private static string? DescribeShutdownRequest(string? type, string? reason) =>
+        (NullIfEmpty(type), NullIfEmpty(reason)) switch
+        {
+            (null, null) => null,
+            ({ } t, null) => t,
+            (null, { } r) => r,
+            ({ } t, { } r) => $"{t}: {r}",
+        };
+
+    [GeneratedRegex(@"\s*\([^()]*\)$")]
+    private static partial Regex TrailingParenthesesPattern();
 
     /// <summary>
     /// Tracing sessions started per process get a process-ID suffix ("RdClientAutoTrace-14980").

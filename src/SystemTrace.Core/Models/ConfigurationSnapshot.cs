@@ -18,17 +18,20 @@ public sealed record FirmwareInfo(
 
 /// <param name="Slot">The board's label for the slot, e.g. "DIMM_A2".</param>
 /// <param name="MemoryType">e.g. "DDR4", or null if the firmware reports an unrecognized type.</param>
-/// <param name="RatedSpeedMts">The module's maximum rated speed in MT/s, as reported by SMBIOS. With XMP this is usually the XMP speed.</param>
-/// <param name="ConfiguredSpeedMts">The speed the memory is actually running at, in MT/s.</param>
+/// <param name="SmbiosSpeedMts">
+/// The SMBIOS "Speed" field in MT/s. Nominally the module's maximum, but some boards report the current
+/// speed instead (verified on a DDR4 desktop: it followed XMP from 3600 to 2133), so it is not a rating.
+/// </param>
+/// <param name="ConfiguredSpeedMts">The speed the memory is running at, in MT/s.</param>
 /// <param name="ConfiguredVoltageMillivolts">
-/// The configured voltage as reported by SMBIOS. Many boards report the module's default (e.g. 1200 mV for DDR4)
-/// even when an XMP profile applies a higher one, so treat this as reported, not measured.
+/// The configured voltage as reported by SMBIOS. Some boards report the module's default (1200 mV for DDR4)
+/// even when XMP applies a higher one (verified: unchanged at 1200 mV with XMP on and off), so it is reported, not measured.
 /// </param>
 public sealed record MemoryModule(
     string? Slot,
     string? MemoryType,
     ulong? CapacityBytes,
-    uint? RatedSpeedMts,
+    uint? SmbiosSpeedMts,
     uint? ConfiguredSpeedMts,
     uint? ConfiguredVoltageMillivolts,
     string? Manufacturer,

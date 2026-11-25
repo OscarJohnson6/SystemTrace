@@ -113,6 +113,8 @@ public static class EventAnalyzer
         // volmgr 161 means the dump write failed, even though the bugcheck report still names the intended file.
         var dumpFailed = evidence.Any(e => e is { Kind: EventKind.CrashDumpStatus, EventId: 161 });
 
+        // Notes state facts specific to this incident. What each CrashKind means in general is
+        // defined once (ReportBuilder.Definitions), not repeated on every incident.
         var notes = new List<string>();
         switch (kind)
         {
@@ -126,13 +128,18 @@ public static class EventAnalyzer
                     ? "Windows recorded a stop code but no dump file path."
                     : $"Windows reported a crash dump at {dumpPath}.");
                 break;
-            case CrashKind.ForcedPowerOff:
-                notes.Add("The power button was held to force the shutdown, which usually means the system had stopped responding.");
-                break;
-            case CrashKind.UnexplainedShutdown:
-                notes.Add("No stop code was recorded. This is consistent with a power loss (for example a failing power supply), "
-                    + "a hard hang, or a crash severe enough that Windows could not record it. The logs alone cannot tell these apart.");
-                break;
+        }
+
+        // A shutdown request logged before the restart means the system was asked to shut down
+        // or restart, and then did not finish doing so cleanly.
+        var restartedAt = anchors.FirstOrDefault(e => e.Kind == EventKind.UnexpectedShutdown)?.Timestamp ?? anchors[0].Timestamp;
+        if (evidence.LastOrDefault(e => e.Kind == EventKind.RequestedShutdown && e.Timestamp <= restartedAt) is { } request)
+        {
+            var process = request.Subject?.Split('\\', '/')[^1] ?? "an unknown process";
+            // The detail is Windows' own wording (e.g. "No title for this reason could be found"), so quote it rather than build a sentence from it.
+            var detail = request.Detail is null ? string.Empty : $" ({request.Detail})";
+            var minutes = Math.Max(0, (int)Math.Round((restartedAt - request.Timestamp).TotalMinutes));
+            notes.Add($"{process} requested a shutdown or restart{detail} {minutes} minute(s) before the system came back up, but it did not shut down cleanly.");
         }
 
         if (dumpFailed && kind != CrashKind.KernelCrash)
@@ -140,10 +147,12 @@ public static class EventAnalyzer
             notes.Add("Windows reported that a crash dump could not be written, which suggests a crash occurred that left no stop code.");
         }
 
-        var hardwareErrors = evidence.Count(e => e.Kind == EventKind.HardwareError);
-        if (hardwareErrors > 0)
+        var hardwareErrors = evidence.Where(e => e.Kind == EventKind.HardwareError).ToList();
+        if (hardwareErrors.Count > 0)
         {
-            notes.Add($"{hardwareErrors} hardware error report(s) (WHEA) were logged within {IncidentWindow.TotalMinutes:0} minutes of this incident.");
+            var devices = hardwareErrors.Select(e => e.Subject).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+            var from = devices.Count == 0 ? string.Empty : $" from {string.Join(", ", devices)}";
+            notes.Add($"{hardwareErrors.Count} hardware error report(s) (WHEA){from} were logged within {IncidentWindow.TotalMinutes:0} minutes of this incident.");
         }
 
         if (evidence.Any(e => e.Kind == EventKind.DisplayDriverRecovery))

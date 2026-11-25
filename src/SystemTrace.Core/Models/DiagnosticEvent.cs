@@ -61,6 +61,9 @@ public sealed record DiagnosticEvent(
     /// <summary>What the event is about: an application, service, tracing session, update or driver name.</summary>
     public string? Subject { get; init; }
 
+    /// <summary>A short platform-provided qualifier, e.g. "restart: Other (Unplanned)" for a requested shutdown.</summary>
+    public string? Detail { get; init; }
+
     /// <summary>The stop code, when the event reports a kernel crash.</summary>
     public BugCheck? BugCheck { get; init; }
 

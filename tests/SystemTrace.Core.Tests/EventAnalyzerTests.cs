@@ -102,6 +102,31 @@ public class EventAnalyzerTests
     }
 
     [Fact]
+    public void ShutdownRequestedBeforeTheRestartIsNoted()
+    {
+        var request = Event(EventKind.RequestedShutdown, Boot.AddMinutes(-3)) with
+        {
+            Subject = @"C:\WINDOWS\system32\shutdown.exe",
+            Detail = "restart: Other (Unplanned)",
+        };
+
+        var crash = Assert.Single(EventAnalyzer.Analyze([request, Event(EventKind.UnexpectedShutdown, Boot)]).Crashes);
+
+        Assert.Contains("shutdown.exe requested a shutdown or restart (restart: Other (Unplanned)) 3 minute(s) before", Assert.Single(crash.Notes), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ShutdownRequestedAfterBootingAgainIsNotBlamedForTheRestart()
+    {
+        var laterRequest = Event(EventKind.RequestedShutdown, Boot.AddMinutes(4)) with { Subject = "shutdown.exe" };
+
+        var crash = Assert.Single(EventAnalyzer.Analyze([Event(EventKind.UnexpectedShutdown, Boot), laterRequest]).Crashes);
+
+        Assert.Contains(laterRequest, crash.Evidence);
+        Assert.Empty(crash.Notes);
+    }
+
+    [Fact]
     public void RecurringEventsGroupBySubject()
     {
         var analysis = EventAnalyzer.Analyze(
