@@ -34,6 +34,9 @@ public static class EventAnalyzer
         EventKind.ServiceFailure,
     ];
 
+    /// <summary>Event kinds reported as recurring groups (as opposed to crash incidents).</summary>
+    public static IReadOnlySet<EventKind> RecurringKinds => GroupedKinds;
+
     public static EventAnalysis Analyze(IEnumerable<DiagnosticEvent> events)
     {
         var ordered = events.OrderBy(e => e.Timestamp).ToList();

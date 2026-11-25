@@ -1,3 +1,4 @@
+using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
 using SystemTrace.Core.Reporting;
 
@@ -5,24 +6,31 @@ namespace SystemTrace.Cli;
 
 internal static class EventsOutput
 {
-    private const int MaxEventGroups = 20;
+    private const int MaxEventFindings = 20;
 
-    public static void WriteText(TextWriter writer, EventCollectionResult collection, EventAnalysis analysis)
+    public static void WriteText(
+        TextWriter writer,
+        DateTimeOffset? since,
+        IReadOnlyList<EventSourceResult> sources,
+        EventAnalysis analysis,
+        IReadOnlyList<Finding> findings,
+        bool showResolved)
     {
-        WriteSources(writer, collection);
-        WriteCrashes(writer, analysis.Crashes);
-        WriteSignatures(writer, analysis.CrashSignatures);
-        WriteEventGroups(writer, analysis.EventGroups);
+        WriteSources(writer, since, sources);
+
+        var byKey = findings.ToDictionary(f => f.Key, StringComparer.Ordinal);
+        WriteCrashes(writer, analysis.Crashes, byKey, showResolved);
+        WriteFindings(writer, findings, showResolved);
     }
 
-    private static void WriteSources(TextWriter writer, EventCollectionResult collection)
+    private static void WriteSources(TextWriter writer, DateTimeOffset? since, IReadOnlyList<EventSourceResult> sources)
     {
-        var window = collection.Since is { } since ? $"since {TextFormat.DateTime(since)}" : "all available history";
-        writer.WriteLine($"Event sources ({window}):");
-        foreach (var source in collection.Sources)
+        var window = since is { } s ? $"since {TextFormat.DateTime(s)}" : "all recorded history";
+        writer.WriteLine($"Showing {window}. Newly collected from:");
+        foreach (var source in sources)
         {
             var outcome = source.Status == EventSourceStatus.Read
-                ? $"{source.EventCount,5} matching events"
+                ? $"{source.EventCount,5} events read"
                 : $"{source.Status}: {source.Detail}";
             writer.WriteLine($"  {source.Source,-45} {outcome}");
         }
@@ -30,13 +38,22 @@ internal static class EventsOutput
         writer.WriteLine();
     }
 
-    private static void WriteCrashes(TextWriter writer, IReadOnlyList<CrashIncident> crashes)
+    private static void WriteCrashes(
+        TextWriter writer, IReadOnlyList<CrashIncident> crashes, Dictionary<string, Finding> findings, bool showResolved)
     {
-        var byKind = crashes.GroupBy(c => c.Kind).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Describe(g.Key).ToLowerInvariant()}");
-        writer.WriteLine(crashes.Count == 0
+        // An incident is hidden when its finding was resolved after it happened; anything after the resolution stays visible.
+        var visible = crashes
+            .Where(c => showResolved || !IsCoveredByResolution(c.DetectedAt, findings.GetValueOrDefault(FindingReview.KeyFor(c))))
+            .OrderByDescending(c => c.DetectedAt)
+            .ToList();
+        var hidden = crashes.Count - visible.Count;
+
+        var byKind = visible.GroupBy(c => c.Kind).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Describe(g.Key).ToLowerInvariant()}");
+        writer.WriteLine(visible.Count == 0
             ? "Crashes and unexpected shutdowns: none"
-            : $"Crashes and unexpected shutdowns: {crashes.Count} ({string.Join(", ", byKind)}), newest first");
-        foreach (var crash in crashes.OrderByDescending(c => c.DetectedAt))
+            : $"Crashes and unexpected shutdowns: {visible.Count} ({string.Join(", ", byKind)}), newest first");
+
+        foreach (var crash in visible)
         {
             var summary = crash.BugCheck?.ToString() ?? string.Empty;
             writer.WriteLine($"  {TextFormat.DateTime(crash.DetectedAt)}  {Describe(crash.Kind),-21} {summary}");
@@ -49,12 +66,17 @@ internal static class EventsOutput
             writer.WriteLine($"      Evidence: {evidence}");
         }
 
-        if (crashes.Count > 0)
+        if (hidden > 0)
+        {
+            writer.WriteLine($"  {hidden} older incident(s) belong to resolved findings and are hidden (--show-resolved to include them).");
+        }
+
+        if (visible.Count > 0)
         {
             // The general meaning of each kind, once, instead of on every incident.
             writer.WriteLine();
             writer.WriteLine("  What these mean:");
-            foreach (var kind in crashes.Select(c => c.Kind).Distinct().Order())
+            foreach (var kind in visible.Select(c => c.Kind).Distinct().Order())
             {
                 writer.WriteLine($"    {Describe(kind)}: {ReportBuilder.Definitions[kind.ToString()]}");
             }
@@ -65,51 +87,58 @@ internal static class EventsOutput
         writer.WriteLine();
     }
 
-    private static void WriteSignatures(TextWriter writer, IReadOnlyList<CrashSignatureGroup> signatures)
+    private static void WriteFindings(TextWriter writer, IReadOnlyList<Finding> findings, bool showResolved)
     {
-        if (signatures.Count == 0)
+        // Recurred first: something the user believed was fixed has happened again.
+        var crashFindings = findings.Where(f => f.Key.StartsWith("crash:", StringComparison.Ordinal)).OrderByDescending(f => f.Count);
+        var eventFindings = findings.Where(f => f.Key.StartsWith("event:", StringComparison.Ordinal)).OrderByDescending(f => f.Count);
+        var ordered = findings.Where(f => f.State == FindingState.Recurred)
+            .Concat(crashFindings.Where(f => f.State != FindingState.Recurred))
+            .Concat(eventFindings.Where(f => f.State != FindingState.Recurred).Take(MaxEventFindings))
+            .Where(f => showResolved || f.State != FindingState.Resolved)
+            .ToList();
+
+        if (findings.Count == 0)
         {
             return;
         }
 
-        writer.WriteLine("Crash signatures:");
-        foreach (var group in signatures)
+        writer.WriteLine("Findings:");
+        foreach (var finding in ordered)
         {
-            var span = group.Count == 1
-                ? TextFormat.Date(group.FirstSeen)
-                : $"{TextFormat.Date(group.FirstSeen)} .. {TextFormat.Date(group.LastSeen)}";
-            var recurring = group.Count > 1 ? "  RECURRING" : string.Empty;
-            writer.WriteLine($"  {group.Signature,-16} {group.Name ?? "UNKNOWN",-34} {group.Count,3}x  {span}{recurring}");
+            var title = TextFormat.Truncate(finding.Title.Replace("Microsoft-Windows-", string.Empty, StringComparison.Ordinal), 62);
+            var span = $"{TextFormat.Date(finding.FirstSeen)} .. {TextFormat.Date(finding.LastSeen)}";
+            writer.WriteLine($"  [{finding.ShortId}]  {title,-62} {finding.Count,5}x  {span}");
+
+            if (finding.Resolution is { } resolution)
+            {
+                var note = resolution.Note is null ? string.Empty : $" ({resolution.Note})";
+                writer.WriteLine(finding.State == FindingState.Recurred
+                    ? $"            RECURRED: {finding.CountSinceResolved} time(s) since it was resolved on {TextFormat.Date(resolution.ResolvedAt)}{note}"
+                    : $"            Resolved on {TextFormat.Date(resolution.ResolvedAt)}{note}");
+            }
+        }
+
+        var hiddenResolved = showResolved ? 0 : findings.Count(f => f.State == FindingState.Resolved);
+        var moreEvents = findings.Count(f => f.Key.StartsWith("event:", StringComparison.Ordinal) && f.State == FindingState.Active) - MaxEventFindings;
+        if (moreEvents > 0)
+        {
+            writer.WriteLine($"  ... and {moreEvents} less frequent event finding(s) (use --json for all).");
+        }
+
+        if (hiddenResolved > 0)
+        {
+            writer.WriteLine($"  {hiddenResolved} resolved finding(s) with nothing new are hidden (--show-resolved to list them).");
         }
 
         writer.WriteLine();
-    }
-
-    private static void WriteEventGroups(TextWriter writer, IReadOnlyList<EventGroup> groups)
-    {
-        if (groups.Count == 0)
-        {
-            return;
-        }
-
-        writer.WriteLine("Other events (most frequent first):");
-        foreach (var group in groups.Take(MaxEventGroups))
-        {
-            var source = $"{TextFormat.ShortProvider(group.Provider)} {group.EventId}";
-            writer.WriteLine(
-                $"  {group.Count,5}x  {group.Kind,-22} {source,-30} {Truncate(group.Subject ?? "-", 40),-40} {TextFormat.Date(group.FirstSeen)} .. {TextFormat.Date(group.LastSeen)}");
-        }
-
-        if (groups.Count > MaxEventGroups)
-        {
-            writer.WriteLine($"  ... and {groups.Count - MaxEventGroups} less frequent groups (use --json for all).");
-        }
-
+        writer.WriteLine("  Mark a finding as dealt with: systemtrace resolve <id> [--at 2026-11-08] [--note \"what you did\"]");
+        writer.WriteLine("  If it happens again after that date it is flagged RECURRED.");
         writer.WriteLine();
     }
 
-    private static string Truncate(string text, int length) =>
-        text.Length <= length ? text : string.Concat(text.AsSpan(0, length - 3), "...");
+    private static bool IsCoveredByResolution(DateTimeOffset time, Finding? finding) =>
+        finding?.Resolution is { } resolution && time <= resolution.ResolvedAt;
 
     private static string Describe(CrashKind kind) => kind switch
     {

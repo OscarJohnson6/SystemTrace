@@ -1,0 +1,391 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
+using SystemTrace.Core.Models;
+
+namespace SystemTrace.Storage;
+
+/// <summary>A saved configuration snapshot's identity, without loading its contents.</summary>
+public sealed record SnapshotEntry(long Id, DateTimeOffset TakenAt);
+
+/// <summary>
+/// The local history database. It keeps every collected event (so history survives Windows
+/// rotating its logs), configuration snapshots, user notes and finding resolutions.
+/// Incidents and findings are not stored: they are recomputed from the stored events, so
+/// improving the analysis also improves how old history is interpreted.
+/// </summary>
+/// <remarks>Calls are synchronous: SQLite is in-process and Microsoft.Data.Sqlite's async methods run synchronously anyway.</remarks>
+public sealed class HistoryStore : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    // Each entry upgrades the schema by one version; PRAGMA user_version records how many have run.
+    // Never edit an entry once released: add a new one.
+    private static readonly string[] Migrations =
+    [
+        """
+        CREATE TABLE events (
+            id INTEGER PRIMARY KEY,
+            provider TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            event_id INTEGER NOT NULL,
+            record_id INTEGER,
+            timestamp_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            severity TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            subject TEXT,
+            detail TEXT,
+            file_path TEXT,
+            bug_check_json TEXT,
+            power_button_pressed INTEGER NOT NULL,
+            message TEXT,
+            data_json TEXT NOT NULL,
+            imported_utc_ticks INTEGER NOT NULL,
+            UNIQUE (channel, record_id, timestamp_utc_ticks)
+        );
+        CREATE INDEX events_by_time ON events (timestamp_utc_ticks);
+
+        CREATE TABLE snapshots (
+            id INTEGER PRIMARY KEY,
+            taken_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            content_hash TEXT NOT NULL,
+            json TEXT NOT NULL
+        );
+
+        CREATE TABLE notes (
+            id INTEGER PRIMARY KEY,
+            at_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            text TEXT NOT NULL
+        );
+
+        CREATE TABLE resolutions (
+            finding_key TEXT PRIMARY KEY,
+            resolved_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            note TEXT
+        );
+        """,
+    ];
+
+    private static readonly string[] EventParameterNames =
+    [
+        "$provider", "$channel", "$eventId", "$recordId", "$ticks", "$offset", "$severity", "$kind",
+        "$subject", "$detail", "$filePath", "$bugCheck", "$powerButton", "$message", "$data", "$imported",
+    ];
+
+    private readonly SqliteConnection _connection;
+
+    private HistoryStore(SqliteConnection connection, string path)
+    {
+        _connection = connection;
+        DatabasePath = path;
+    }
+
+    public string DatabasePath { get; }
+
+    /// <summary>%LOCALAPPDATA%\SystemTrace\history.db on Windows, ~/.local/share/SystemTrace/history.db on Linux.</summary>
+    public static string DefaultPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SystemTrace", "history.db");
+
+    public static HistoryStore Open(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+
+        // No pooling: the file is released as soon as the store is disposed.
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Pooling = false }.ToString());
+        connection.Open();
+        var store = new HistoryStore(connection, fullPath);
+        try
+        {
+            store.Execute("PRAGMA journal_mode = WAL;");
+            store.Migrate();
+            return store;
+        }
+        catch
+        {
+            store.Dispose();
+            throw;
+        }
+    }
+
+    public void Dispose() => _connection.Dispose();
+
+    // ---- Events ----
+
+    /// <returns>How many events were new; already stored events are skipped.</returns>
+    public int ImportEvents(IEnumerable<DiagnosticEvent> events)
+    {
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT OR IGNORE INTO events (provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
+                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, imported_utc_ticks)
+            VALUES ($provider, $channel, $eventId, $recordId, $ticks, $offset, $severity, $kind,
+                $subject, $detail, $filePath, $bugCheck, $powerButton, $message, $data, $imported)
+            """;
+
+        // Created once and rebound per row. No explicit type, so each value binds as what it is (integer or text).
+        var parameters = EventParameterNames.ToDictionary(name => name, name =>
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            command.Parameters.Add(parameter);
+            return parameter;
+        });
+
+        var imported = DateTimeOffset.UtcNow.UtcTicks;
+        var added = 0;
+        foreach (var e in events)
+        {
+            parameters["$provider"].Value = e.Provider;
+            parameters["$channel"].Value = e.Channel;
+            parameters["$eventId"].Value = e.EventId;
+            parameters["$recordId"].Value = (object?)e.RecordId ?? DBNull.Value;
+            parameters["$ticks"].Value = e.Timestamp.UtcTicks;
+            parameters["$offset"].Value = (int)e.Timestamp.Offset.TotalMinutes;
+            parameters["$severity"].Value = e.Severity.ToString();
+            parameters["$kind"].Value = e.Kind.ToString();
+            parameters["$subject"].Value = (object?)e.Subject ?? DBNull.Value;
+            parameters["$detail"].Value = (object?)e.Detail ?? DBNull.Value;
+            parameters["$filePath"].Value = (object?)e.FilePath ?? DBNull.Value;
+            parameters["$bugCheck"].Value = e.BugCheck is null ? DBNull.Value : JsonSerializer.Serialize(e.BugCheck, JsonOptions);
+            parameters["$powerButton"].Value = e.PowerButtonPressed ? 1 : 0;
+            parameters["$message"].Value = (object?)e.Message ?? DBNull.Value;
+            parameters["$data"].Value = JsonSerializer.Serialize(e.Data, JsonOptions);
+            parameters["$imported"].Value = imported;
+            added += command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return added;
+    }
+
+    /// <param name="since">Null for every stored event.</param>
+    public List<DiagnosticEvent> GetEvents(DateTimeOffset? since = null)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
+                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json
+            FROM events WHERE timestamp_utc_ticks >= $since ORDER BY timestamp_utc_ticks
+            """;
+        command.Parameters.AddWithValue("$since", since?.UtcTicks ?? 0);
+
+        var events = new List<DiagnosticEvent>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            events.Add(new DiagnosticEvent(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetInt32(2),
+                ReadTime(reader, 4, 5),
+                Enum.Parse<EventSeverity>(reader.GetString(6)),
+                Enum.Parse<EventKind>(reader.GetString(7)))
+            {
+                RecordId = reader.IsDBNull(3) ? null : reader.GetInt64(3),
+                Subject = NullableString(reader, 8),
+                Detail = NullableString(reader, 9),
+                FilePath = NullableString(reader, 10),
+                BugCheck = NullableString(reader, 11) is { } bugCheck ? JsonSerializer.Deserialize<BugCheck>(bugCheck, JsonOptions) : null,
+                PowerButtonPressed = reader.GetInt32(12) != 0,
+                Message = NullableString(reader, 13),
+                Data = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(14), JsonOptions) ?? [],
+            });
+        }
+
+        return events;
+    }
+
+    /// <summary>The newest stored event's time, so collection can resume from there.</summary>
+    public DateTimeOffset? GetLatestEventTime()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT timestamp_utc_ticks, offset_minutes FROM events ORDER BY timestamp_utc_ticks DESC LIMIT 1";
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadTime(reader, 0, 1) : null;
+    }
+
+    public long CountEvents() => Scalar("SELECT COUNT(*) FROM events");
+
+    // ---- Configuration snapshots ----
+
+    /// <summary>
+    /// Saves the snapshot only if the configuration differs from the latest saved one, so running
+    /// "config" repeatedly does not fill the history with identical copies.
+    /// </summary>
+    /// <returns>The new entry, or null if nothing changed.</returns>
+    public SnapshotEntry? SaveSnapshotIfChanged(ConfigurationSnapshot snapshot)
+    {
+        // Hash the configuration without its timestamp: two identical configurations taken at different times are the same.
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(snapshot with { System = snapshot.System with { CollectedAt = default } }, JsonOptions))));
+
+        using (var latest = _connection.CreateCommand())
+        {
+            latest.CommandText = "SELECT content_hash FROM snapshots ORDER BY taken_utc_ticks DESC LIMIT 1";
+            if (latest.ExecuteScalar() is string previous && previous == hash)
+            {
+                return null;
+            }
+        }
+
+        var takenAt = snapshot.System.CollectedAt;
+        using var insert = _connection.CreateCommand();
+        insert.CommandText = """
+            INSERT INTO snapshots (taken_utc_ticks, offset_minutes, content_hash, json) VALUES ($ticks, $offset, $hash, $json);
+            SELECT last_insert_rowid();
+            """;
+        insert.Parameters.AddWithValue("$ticks", takenAt.UtcTicks);
+        insert.Parameters.AddWithValue("$offset", (int)takenAt.Offset.TotalMinutes);
+        insert.Parameters.AddWithValue("$hash", hash);
+        insert.Parameters.AddWithValue("$json", JsonSerializer.Serialize(snapshot, JsonOptions));
+        return new SnapshotEntry((long)insert.ExecuteScalar()!, takenAt);
+    }
+
+    public List<SnapshotEntry> GetSnapshots()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT id, taken_utc_ticks, offset_minutes FROM snapshots ORDER BY taken_utc_ticks";
+        var entries = new List<SnapshotEntry>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            entries.Add(new SnapshotEntry(reader.GetInt64(0), ReadTime(reader, 1, 2)));
+        }
+
+        return entries;
+    }
+
+    public ConfigurationSnapshot? LoadSnapshot(long id)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT json FROM snapshots WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<ConfigurationSnapshot>(json, JsonOptions) : null;
+    }
+
+    // ---- Notes ----
+
+    public UserNote AddNote(DateTimeOffset at, string text)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO notes (at_utc_ticks, offset_minutes, text) VALUES ($ticks, $offset, $text);
+            SELECT last_insert_rowid();
+            """;
+        command.Parameters.AddWithValue("$ticks", at.UtcTicks);
+        command.Parameters.AddWithValue("$offset", (int)at.Offset.TotalMinutes);
+        command.Parameters.AddWithValue("$text", text);
+        return new UserNote((long)command.ExecuteScalar()!, at, text);
+    }
+
+    public List<UserNote> GetNotes()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT id, at_utc_ticks, offset_minutes, text FROM notes ORDER BY at_utc_ticks";
+        var notes = new List<UserNote>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            notes.Add(new UserNote(reader.GetInt64(0), ReadTime(reader, 1, 2), reader.GetString(3)));
+        }
+
+        return notes;
+    }
+
+    // ---- Finding resolutions ----
+
+    public void SetResolution(FindingResolution resolution)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO resolutions (finding_key, resolved_utc_ticks, offset_minutes, note) VALUES ($key, $ticks, $offset, $note)
+            ON CONFLICT (finding_key) DO UPDATE SET resolved_utc_ticks = excluded.resolved_utc_ticks,
+                offset_minutes = excluded.offset_minutes, note = excluded.note
+            """;
+        command.Parameters.AddWithValue("$key", resolution.Key);
+        command.Parameters.AddWithValue("$ticks", resolution.ResolvedAt.UtcTicks);
+        command.Parameters.AddWithValue("$offset", (int)resolution.ResolvedAt.Offset.TotalMinutes);
+        command.Parameters.AddWithValue("$note", (object?)resolution.Note ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    /// <returns>True if the finding had been resolved.</returns>
+    public bool RemoveResolution(string key)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "DELETE FROM resolutions WHERE finding_key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public Dictionary<string, FindingResolution> GetResolutions()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT finding_key, resolved_utc_ticks, offset_minutes, note FROM resolutions";
+        var resolutions = new Dictionary<string, FindingResolution>(StringComparer.Ordinal);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var key = reader.GetString(0);
+            resolutions[key] = new FindingResolution(key, ReadTime(reader, 1, 2), NullableString(reader, 3));
+        }
+
+        return resolutions;
+    }
+
+    // ---- Helpers ----
+
+    private void Migrate()
+    {
+        var version = (int)Scalar("PRAGMA user_version");
+        if (version > Migrations.Length)
+        {
+            throw new InvalidOperationException(
+                $"{DatabasePath} was created by a newer SystemTrace (schema {version}); this version understands up to {Migrations.Length}.");
+        }
+
+        for (var i = version; i < Migrations.Length; i++)
+        {
+            using var transaction = _connection.BeginTransaction();
+            Execute(Migrations[i]);
+            Execute(string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {i + 1};"));
+            transaction.Commit();
+        }
+    }
+
+    private void Execute(string sql)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private long Scalar(string sql)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    // Stored as UTC ticks (sortable across time-zone and daylight-saving changes) plus the original offset.
+    private static DateTimeOffset ReadTime(SqliteDataReader reader, int ticksColumn, int offsetColumn)
+    {
+        var offset = TimeSpan.FromMinutes(reader.GetInt32(offsetColumn));
+        return new DateTimeOffset(reader.GetInt64(ticksColumn), TimeSpan.Zero).ToOffset(offset);
+    }
+
+    private static string? NullableString(SqliteDataReader reader, int column) =>
+        reader.IsDBNull(column) ? null : reader.GetString(column);
+}

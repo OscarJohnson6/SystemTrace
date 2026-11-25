@@ -21,7 +21,9 @@ public sealed record DiagnosticReport(
     IReadOnlyList<EventSourceResult> EventSources,
     IReadOnlyList<ReportCrash> Crashes,
     IReadOnlyList<ReportSignature> CrashSignatures,
-    IReadOnlyList<EventGroup> RecurringEvents);
+    IReadOnlyList<EventGroup> RecurringEvents,
+    IReadOnlyList<Finding> Findings,
+    IReadOnlyList<UserNote> UserNotes);
 
 public sealed record ReportTool(string Name, string Version);
 

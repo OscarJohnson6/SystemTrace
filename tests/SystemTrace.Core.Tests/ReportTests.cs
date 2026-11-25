@@ -97,7 +97,9 @@ public class ReportTests
         var configuration = new ConfigurationSnapshot(system, null, [], []);
         var collection = new EventCollectionResult(null, list, []);
 
-        return ReportBuilder.Build(configuration, collection, EventAnalyzer.Analyze(list), "test", Boot, redacted: false);
+        var analysis = EventAnalyzer.Analyze(list);
+        var findings = FindingReview.Review(analysis, list, new Dictionary<string, FindingResolution>());
+        return ReportBuilder.Build(configuration, collection, analysis, findings, [], "test", Boot, redacted: false);
     }
 
     private static DiagnosticEvent Crash(DateTimeOffset time, BugCheck bugCheck) =>

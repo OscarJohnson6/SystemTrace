@@ -1,0 +1,196 @@
+using System.Globalization;
+using SystemTrace.Core.Analysis;
+using SystemTrace.Core.Models;
+using SystemTrace.Storage;
+
+namespace SystemTrace.Cli;
+
+/// <summary>Commands that read or annotate the local history: resolve, note, compare, history.</summary>
+internal static class HistoryCommands
+{
+    public static async Task<int> ResolveAsync(string id, string? atText, string? note, string? historyPath, CancellationToken cancellationToken)
+    {
+        if (!SinceParser.TryParsePointInTime(atText ?? "now", DateTimeOffset.Now, out var at))
+        {
+            return await FailAsync("Invalid --at value. Use a date like 2026-11-08, a date and time like \"2026-11-08 14:30\", or 3d for three days ago.");
+        }
+
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var findings = await LoadAllFindingsAsync(store, cancellationToken);
+        if (await FindAsync(findings, id) is not { } finding)
+        {
+            return 1;
+        }
+
+        store.SetResolution(new FindingResolution(finding.Key, at, note));
+        Console.WriteLine($"Resolved [{finding.ShortId}] {finding.Title} as of {TextFormat.DateTime(at)}.");
+
+        // Say immediately if it has already happened again since the given date.
+        var events = store.GetEvents();
+        var resolved = FindingReview.Review(EventAnalyzer.Analyze(events), events, store.GetResolutions())
+            .First(f => f.Key == finding.Key);
+        Console.WriteLine(resolved.State == FindingState.Recurred
+            ? $"It has occurred {resolved.CountSinceResolved} time(s) since then, so it shows as RECURRED."
+            : "Older occurrences are now hidden by default. If it happens again it will be flagged RECURRED.");
+        return 0;
+    }
+
+    public static async Task<int> UnresolveAsync(string id, string? historyPath, CancellationToken cancellationToken)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var findings = await LoadAllFindingsAsync(store, cancellationToken);
+        if (await FindAsync(findings, id) is not { } finding)
+        {
+            return 1;
+        }
+
+        Console.WriteLine(store.RemoveResolution(finding.Key)
+            ? $"[{finding.ShortId}] {finding.Title} is active again."
+            : $"[{finding.ShortId}] {finding.Title} was not resolved.");
+        return 0;
+    }
+
+    public static async Task<int> AddNoteAsync(string text, string? atText, string? historyPath)
+    {
+        if (!SinceParser.TryParsePointInTime(atText ?? "now", DateTimeOffset.Now, out var at))
+        {
+            return await FailAsync("Invalid --at value. Use a date like 2026-11-08, a date and time like \"2026-11-08 14:30\", or 3d for three days ago.");
+        }
+
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var saved = store.AddNote(at, text);
+        Console.WriteLine($"Saved note #{saved.Id} at {TextFormat.DateTime(saved.At)}: {saved.Text}");
+        Console.WriteLine($"Compare stability before and after it with: systemtrace compare {saved.Id}");
+        return 0;
+    }
+
+    public static int ListNotes(string? historyPath)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var notes = store.GetNotes();
+        if (notes.Count == 0)
+        {
+            Console.WriteLine("No notes yet. Add one with: systemtrace note add \"Disabled XMP\" [--at 2026-11-24]");
+        }
+
+        foreach (var note in notes)
+        {
+            Console.WriteLine($"  #{note.Id,-4} {TextFormat.DateTime(note.At)}  {note.Text}");
+        }
+
+        return 0;
+    }
+
+    public static async Task<int> CompareAsync(string target, string? historyPath, CancellationToken cancellationToken)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        await SyncIfPossibleAsync(store, cancellationToken);
+
+        var now = DateTimeOffset.Now;
+        string label;
+        DateTimeOffset pivot;
+        if (long.TryParse(target, NumberStyles.None, CultureInfo.InvariantCulture, out var noteId))
+        {
+            if (store.GetNotes().FirstOrDefault(n => n.Id == noteId) is not { } note)
+            {
+                return await FailAsync($"There is no note #{noteId}. List notes with: systemtrace note list");
+            }
+
+            pivot = note.At;
+            label = $"note #{note.Id}: {note.Text}";
+        }
+        else if (SinceParser.TryParsePointInTime(target, now, out pivot))
+        {
+            label = "the given time";
+        }
+        else
+        {
+            return await FailAsync("Compare around a note number (systemtrace note list) or a date like 2026-11-24.");
+        }
+
+        var snapshots = store.GetSnapshots();
+        var before = snapshots.LastOrDefault(s => s.TakenAt <= pivot);
+        var after = snapshots.LastOrDefault(s => s.TakenAt > pivot);
+        var comparison = BeforeAfterComparison.Create(
+            store.GetEvents(),
+            pivot,
+            now,
+            before is null ? null : store.LoadSnapshot(before.Id),
+            after is null ? null : store.LoadSnapshot(after.Id));
+
+        CompareOutput.WriteText(Console.Out, comparison, label, before, after);
+        return 0;
+    }
+
+    public static int ShowHistory(string? historyPath)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var events = store.GetEvents();
+        TextFormat.Field(Console.Out, "Database", store.DatabasePath);
+        TextFormat.Field(Console.Out, "Events", events.Count == 0
+            ? "none yet (run systemtrace events)"
+            : $"{events.Count} from {TextFormat.DateTime(events[0].Timestamp)} to {TextFormat.DateTime(events[^1].Timestamp)}");
+
+        var snapshots = store.GetSnapshots();
+        TextFormat.Field(Console.Out, "Snapshots", snapshots.Count == 0 ? "none yet (run systemtrace config)" : $"{snapshots.Count}");
+        foreach (var snapshot in snapshots)
+        {
+            Console.WriteLine($"  #{snapshot.Id,-4} {TextFormat.DateTime(snapshot.TakenAt)}");
+        }
+
+        var notes = store.GetNotes();
+        TextFormat.Field(Console.Out, "Notes", $"{notes.Count}");
+        foreach (var note in notes)
+        {
+            Console.WriteLine($"  #{note.Id,-4} {TextFormat.DateTime(note.At)}  {note.Text}");
+        }
+
+        var resolutions = store.GetResolutions().Values.OrderBy(r => r.ResolvedAt).ToList();
+        TextFormat.Field(Console.Out, "Resolved", $"{resolutions.Count}");
+        foreach (var resolution in resolutions)
+        {
+            var note = resolution.Note is null ? string.Empty : $"  ({resolution.Note})";
+            Console.WriteLine($"  [{FindingReview.ShortId(resolution.Key)}] {TextFormat.DateTime(resolution.ResolvedAt)}  {resolution.Key}{note}");
+        }
+
+        return 0;
+    }
+
+    private static async Task<IReadOnlyList<Finding>> LoadAllFindingsAsync(HistoryStore store, CancellationToken cancellationToken)
+    {
+        await SyncIfPossibleAsync(store, cancellationToken);
+        var events = store.GetEvents();
+        return FindingReview.Review(EventAnalyzer.Analyze(events), events, store.GetResolutions());
+    }
+
+    private static async Task SyncIfPossibleAsync(HistoryStore store, CancellationToken cancellationToken)
+    {
+        if (PlatformServices.CreateEventLogProvider() is { } provider)
+        {
+            await HistorySync.SyncAsync(store, provider, cancellationToken);
+        }
+    }
+
+    // IDs may be given as a prefix, as long as it is unambiguous.
+    private static async Task<Finding?> FindAsync(IReadOnlyList<Finding> findings, string id)
+    {
+        var matches = findings.Where(f => f.ShortId.StartsWith(id.Trim().Trim('[', ']'), StringComparison.OrdinalIgnoreCase)).ToList();
+        switch (matches.Count)
+        {
+            case 1:
+                return matches[0];
+            case 0:
+                await Console.Error.WriteLineAsync($"No finding has the id '{id}'. Run systemtrace events --since all to see finding ids.");
+                return null;
+            default:
+                await Console.Error.WriteLineAsync($"'{id}' matches {matches.Count} findings; give more characters of the id.");
+                return null;
+        }
+    }
+
+    private static async Task<int> FailAsync(string message)
+    {
+        await Console.Error.WriteLineAsync(message);
+        return 2;
+    }
+}

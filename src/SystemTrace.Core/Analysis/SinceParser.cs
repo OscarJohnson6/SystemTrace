@@ -54,4 +54,32 @@ public static class SinceParser
 
         return false;
     }
+
+    /// <summary>
+    /// Parses a moment, for "when did this change happen": "now", a local date or date and time
+    /// ("2026-11-08", "2026-11-08 14:30"), or a relative span meaning that long ago ("3d").
+    /// </summary>
+    public static bool TryParsePointInTime(string? text, DateTimeOffset now, out DateTimeOffset value)
+    {
+        value = now;
+        var trimmed = text?.Trim();
+        if (string.Equals(trimmed, "now", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (DateTime.TryParseExact(trimmed, ["yyyy-MM-dd HH:mm", "yyyy-MM-ddTHH:mm"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        {
+            value = new DateTimeOffset(local, now.Offset);
+            return true;
+        }
+
+        if (TryParse(trimmed, now, out var since) && since is { } moment)
+        {
+            value = moment;
+            return true;
+        }
+
+        return false;
+    }
 }

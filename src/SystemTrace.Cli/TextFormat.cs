@@ -21,6 +21,9 @@ internal static class TextFormat
 
     public static string Date(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    public static string Truncate(string text, int length) =>
+        text.Length <= length ? text : string.Concat(text.AsSpan(0, length - 3), "...");
+
     /// <summary>"Microsoft-Windows-Kernel-Power" reads better as "Kernel-Power" in a table.</summary>
     public static string ShortProvider(string provider) =>
         provider.StartsWith("Microsoft-Windows-", StringComparison.Ordinal) ? provider["Microsoft-Windows-".Length..] : provider;

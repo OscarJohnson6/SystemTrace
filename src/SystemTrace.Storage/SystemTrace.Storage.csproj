@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Local SQLite history. Platform-neutral: the same database format on Windows and Linux. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\SystemTrace.Core\SystemTrace.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+  </ItemGroup>
+
+</Project>

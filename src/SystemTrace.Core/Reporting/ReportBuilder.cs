@@ -6,7 +6,8 @@ namespace SystemTrace.Core.Reporting;
 
 public static class ReportBuilder
 {
-    public const int SchemaVersion = 1;
+    /// <summary>2: added findings (with the user's resolutions) and user notes.</summary>
+    public const int SchemaVersion = 2;
 
     public static IReadOnlyDictionary<string, string> Definitions { get; } = new Dictionary<string, string>
     {
@@ -23,6 +24,11 @@ public static class ReportBuilder
         ["signature"] = "Crashes with the same signature have the same stop code and, for stop codes where the first parameter names the failure subtype (such as 0x1A and 0x133), the same subtype. Matching signatures suggest a recurring cause but do not identify it.",
         ["bugCheck.parameters"] = "Stop-code parameters are hex strings because their 64-bit values exceed what many JSON readers can represent exactly as numbers.",
         ["recurringEvents"] = "Repeated events that are not crashes, grouped by kind and subject. Only counts and dates are included, not each record.",
+        ["findings"] = "Everything recurring the user can act on: crash signatures, unexplained shutdowns, and repeated events. Counts cover the report window.",
+        [nameof(FindingState.Active)] = "A finding the user has not marked as dealt with.",
+        [nameof(FindingState.Resolved)] = "The user marked this finding as dealt with as of resolution.resolvedAt, and it has not occurred since.",
+        [nameof(FindingState.Recurred)] = "The user marked this finding as dealt with, but it has occurred again since (countSinceResolved). The resolution did not stop it.",
+        ["userNotes"] = "Changes and observations the user recorded, such as hardware or BIOS changes, with when they happened.",
         ["memoryModules.configuredVoltageMillivolts"] = "As reported by the firmware. Some boards report the module default (1200 mV for DDR4) even when an XMP profile applies a higher voltage.",
         ["memoryModules.smbiosSpeedMts"] = "The firmware's SMBIOS speed field. Nominally the module's maximum, but some boards report the current speed instead, so do not treat it as a rating; configuredSpeedMts is the running speed.",
     };
@@ -31,6 +37,8 @@ public static class ReportBuilder
         ConfigurationSnapshot configuration,
         EventCollectionResult events,
         EventAnalysis analysis,
+        IReadOnlyList<Finding> findings,
+        IReadOnlyList<UserNote> notes,
         string toolVersion,
         DateTimeOffset generatedAt,
         bool redacted)
@@ -74,7 +82,9 @@ public static class ReportBuilder
             events.Sources,
             crashes,
             signatures,
-            analysis.EventGroups);
+            analysis.EventGroups,
+            findings,
+            notes);
     }
 
     private static ReportEvidence ToEvidence(DiagnosticEvent e) =>

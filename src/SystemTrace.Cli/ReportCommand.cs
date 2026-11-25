@@ -2,14 +2,17 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using SystemTrace.Core.Analysis;
+using SystemTrace.Core.Models;
 using SystemTrace.Core.Reporting;
+using SystemTrace.Storage;
 
 namespace SystemTrace.Cli;
 
 /// <summary>Runs every collector once and writes a single self-contained JSON report.</summary>
 internal static class ReportCommand
 {
-    public static async Task<int> RunAsync(DateTimeOffset? since, string? outputPath, bool redact, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(
+        DateTimeOffset? since, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
         if (PlatformServices.CreateEventLogProvider() is not { } eventLog)
         {
@@ -18,13 +21,19 @@ internal static class ReportCommand
         }
 
         var generatedAt = DateTimeOffset.Now;
-        var configurationTask = PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
-        var eventsTask = eventLog.CollectAsync(since, cancellationToken);
-        var configuration = await configurationTask;
-        var events = await eventsTask;
-        var analysis = EventAnalyzer.Analyze(events.Events);
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
 
-        var report = ReportBuilder.Build(configuration, events, analysis, ToolVersion(), generatedAt, redact);
+        var configurationTask = PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+        var (_, sources) = await HistorySync.SyncAsync(store, eventLog, cancellationToken);
+        var configuration = await configurationTask;
+        store.SaveSnapshotIfChanged(configuration);
+
+        var events = store.GetEvents(since);
+        var analysis = EventAnalyzer.Analyze(events);
+        var findings = FindingReview.Review(analysis, events, store.GetResolutions());
+        var collection = new EventCollectionResult(since, events, sources);
+
+        var report = ReportBuilder.Build(configuration, collection, analysis, findings, store.GetNotes(), ToolVersion(), generatedAt, redact);
         var json = JsonOutput.Serialize(report);
         if (redact)
         {
@@ -35,9 +44,15 @@ internal static class ReportCommand
             ?? string.Create(CultureInfo.InvariantCulture, $"systemtrace-report-{generatedAt:yyyyMMdd-HHmmss}.json"));
         await File.WriteAllTextAsync(path, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
 
-        var unread = events.Sources.Count(s => s.Status != Core.Models.EventSourceStatus.Read);
+        var unread = sources.Count(s => s.Status != EventSourceStatus.Read);
+        var recurred = findings.Count(f => f.State == FindingState.Recurred);
         Console.WriteLine($"Wrote {path} ({json.Length / 1024.0:F0} KB)");
         Console.WriteLine($"  {report.Crashes.Count} crash/shutdown incident(s), {report.CrashSignatures.Count} stop-code signature(s), {report.RecurringEvents.Count} recurring event group(s)");
+        if (recurred > 0)
+        {
+            Console.WriteLine($"  {recurred} resolved finding(s) have RECURRED since being resolved.");
+        }
+
         if (unread > 0)
         {
             Console.WriteLine($"  {unread} log(s) could not be read; the report lists which and why.");

@@ -19,7 +19,16 @@ rather than guessed.
 >   JSON file, with definitions of its terms and the original log records behind each finding. Suitable
 >   for sharing or for review by a language model. `--redact` replaces the machine and user names.
 >
-> `info`, `config` and `events` also accept `--json`.
+> - **History** (`%LOCALAPPDATA%\SystemTrace\history.db`): `events` and `report` save every collected event,
+>   so history outlives Windows' log rotation; `config` saves a snapshot whenever the configuration changes.
+> - `systemtrace resolve <id> [--at 2026-11-08] [--note "Replaced PSU"]`: mark a finding as dealt with. Its
+>   older occurrences are hidden; if it happens again afterwards it is flagged **RECURRED**. `unresolve` undoes it.
+> - `systemtrace note add "Disabled XMP" [--at ...]` and `systemtrace compare <note-or-date>`: record changes and
+>   compare findings and configuration before and after them.
+> - `systemtrace history`: what the database holds.
+>
+> `info`, `config` and `events` also accept `--json`. Every command accepts `--history-db <file>` to use a
+> different database (handy for experiments).
 
 ## Layout
 

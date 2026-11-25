@@ -1,6 +1,9 @@
 ﻿using System.CommandLine;
 using SystemTrace.Cli;
 using SystemTrace.Core.Analysis;
+using SystemTrace.Storage;
+
+const string InvalidSince = "Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.";
 
 var jsonOption = new Option<bool>("--json")
 {
@@ -13,15 +16,23 @@ var sinceOption = new Option<string>("--since")
     DefaultValueFactory = _ => SinceParser.Default,
 };
 
-var infoCommand = new Command("info", "Identify this machine: OS, CPU, memory, and hardware model.")
+var historyOption = new Option<string>("--history-db")
 {
-    jsonOption,
+    Description = $"History database to use. Defaults to {HistoryStore.DefaultPath}.",
+    Recursive = true,
 };
 
+var atOption = new Option<string>("--at")
+{
+    Description = "When it happened: a date like 2026-11-08, \"2026-11-08 14:30\", 3d for three days ago. Defaults to now.",
+};
+
+// ---- info ----
+
+var infoCommand = new Command("info", "Identify this machine: OS, CPU, memory, and hardware model.") { jsonOption };
 infoCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     var info = await PlatformServices.CreateSystemInfoProvider().GetSystemInfoAsync(cancellationToken);
-
     if (parseResult.GetValue(jsonOption))
     {
         JsonOutput.Write(Console.Out, info);
@@ -34,14 +45,14 @@ infoCommand.SetAction(async (parseResult, cancellationToken) =>
     return 0;
 });
 
-var configCommand = new Command("config", "Snapshot the hardware configuration: firmware, memory speed and voltage, GPU drivers.")
-{
-    jsonOption,
-};
+// ---- config ----
 
+var configCommand = new Command("config", "Snapshot the hardware configuration and save it to the history if it changed.") { jsonOption };
 configCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+    using var store = HistoryStore.Open(parseResult.GetValue(historyOption) ?? HistoryStore.DefaultPath);
+    var saved = store.SaveSnapshotIfChanged(snapshot);
 
     if (parseResult.GetValue(jsonOption))
     {
@@ -52,12 +63,24 @@ configCommand.SetAction(async (parseResult, cancellationToken) =>
         ConfigOutput.WriteText(Console.Out, snapshot);
     }
 
+    // Status goes to stderr so --json output stays valid JSON.
+    await Console.Error.WriteLineAsync(saved is null
+        ? "Configuration unchanged since the last saved snapshot."
+        : $"Saved configuration snapshot #{saved.Id} (first snapshot, or the configuration changed).");
     return 0;
 });
 
-var eventsCommand = new Command("events", "Collect crashes, unexpected shutdowns and recurring errors from the system logs.")
+// ---- events ----
+
+var showResolvedOption = new Option<bool>("--show-resolved")
+{
+    Description = "Include resolved findings and their old incidents, which are hidden by default.",
+};
+
+var eventsCommand = new Command("events", "Crashes, unexpected shutdowns and recurring errors, from the logs and the saved history.")
 {
     sinceOption,
+    showResolvedOption,
     jsonOption,
 };
 
@@ -65,30 +88,15 @@ eventsCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     if (!SinceParser.TryParse(parseResult.GetValue(sinceOption), DateTimeOffset.Now, out var since))
     {
-        await Console.Error.WriteLineAsync("Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.");
+        await Console.Error.WriteLineAsync(InvalidSince);
         return 2;
     }
 
-    if (PlatformServices.CreateEventLogProvider() is not { } provider)
-    {
-        await Console.Error.WriteLineAsync("Event collection is not implemented on this platform yet.");
-        return 1;
-    }
-
-    var collection = await provider.CollectAsync(since, cancellationToken);
-    var analysis = EventAnalyzer.Analyze(collection.Events);
-
-    if (parseResult.GetValue(jsonOption))
-    {
-        JsonOutput.Write(Console.Out, new { collection.Since, collection.Sources, analysis });
-    }
-    else
-    {
-        EventsOutput.WriteText(Console.Out, collection, analysis);
-    }
-
-    return 0;
+    return await EventsCommand.RunAsync(
+        since, parseResult.GetValue(jsonOption), parseResult.GetValue(showResolvedOption), parseResult.GetValue(historyOption), cancellationToken);
 });
+
+// ---- report ----
 
 var outputOption = new Option<string>("--output", "-o")
 {
@@ -100,7 +108,7 @@ var redactOption = new Option<bool>("--redact")
     Description = "Replace the machine name and user name everywhere in the report, including file paths.",
 };
 
-var reportCommand = new Command("report", "Write one JSON file with system info, configuration, crashes and recurring errors.")
+var reportCommand = new Command("report", "Write one JSON file with system info, configuration, crashes, findings and notes.")
 {
     sinceOption,
     outputOption,
@@ -111,19 +119,84 @@ reportCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     if (!SinceParser.TryParse(parseResult.GetValue(sinceOption), DateTimeOffset.Now, out var since))
     {
-        await Console.Error.WriteLineAsync("Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.");
+        await Console.Error.WriteLineAsync(InvalidSince);
         return 2;
     }
 
-    return await ReportCommand.RunAsync(since, parseResult.GetValue(outputOption), parseResult.GetValue(redactOption), cancellationToken);
+    return await ReportCommand.RunAsync(
+        since, parseResult.GetValue(outputOption), parseResult.GetValue(redactOption), parseResult.GetValue(historyOption), cancellationToken);
 });
+
+// ---- resolve / unresolve ----
+
+var findingIdArgument = new Argument<string>("id") { Description = "The finding id shown in brackets by 'systemtrace events', e.g. 3fa2c1." };
+var resolutionNoteOption = new Option<string>("--note") { Description = "What you did, e.g. \"Replaced the power supply\"." };
+
+var resolveCommand = new Command("resolve", "Mark a finding as dealt with. Older occurrences are hidden; new ones are flagged RECURRED.")
+{
+    findingIdArgument,
+    atOption,
+    resolutionNoteOption,
+};
+
+resolveCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.ResolveAsync(
+    parseResult.GetValue(findingIdArgument)!,
+    parseResult.GetValue(atOption),
+    parseResult.GetValue(resolutionNoteOption),
+    parseResult.GetValue(historyOption),
+    cancellationToken));
+
+var unresolveCommand = new Command("unresolve", "Make a resolved finding active again.") { findingIdArgument };
+unresolveCommand.SetAction((parseResult, cancellationToken) =>
+    HistoryCommands.UnresolveAsync(parseResult.GetValue(findingIdArgument)!, parseResult.GetValue(historyOption), cancellationToken));
+
+// ---- note ----
+
+var noteTextArgument = new Argument<string>("text") { Description = "What changed, e.g. \"Disabled XMP, RAM now 2133\"." };
+var noteAddCommand = new Command("add", "Record a change or observation, to compare stability before and after it.")
+{
+    noteTextArgument,
+    atOption,
+};
+
+noteAddCommand.SetAction((parseResult, _) => HistoryCommands.AddNoteAsync(
+    parseResult.GetValue(noteTextArgument)!, parseResult.GetValue(atOption), parseResult.GetValue(historyOption)));
+
+var noteListCommand = new Command("list", "List recorded notes.");
+noteListCommand.SetAction(parseResult => HistoryCommands.ListNotes(parseResult.GetValue(historyOption)));
+
+var noteCommand = new Command("note", "Record changes you make (BIOS settings, new hardware, driver updates).")
+{
+    noteAddCommand,
+    noteListCommand,
+};
+
+// ---- compare / history ----
+
+var compareTargetArgument = new Argument<string>("note-or-date") { Description = "A note number from 'note list', or a date like 2026-11-24." };
+var compareCommand = new Command("compare", "Compare crashes, findings and configuration before and after a note or date.")
+{
+    compareTargetArgument,
+};
+
+compareCommand.SetAction((parseResult, cancellationToken) =>
+    HistoryCommands.CompareAsync(parseResult.GetValue(compareTargetArgument)!, parseResult.GetValue(historyOption), cancellationToken));
+
+var historyCommand = new Command("history", "Show what the local history database holds.");
+historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));
 
 var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostics.")
 {
+    historyOption,
     infoCommand,
     configCommand,
     eventsCommand,
     reportCommand,
+    resolveCommand,
+    unresolveCommand,
+    noteCommand,
+    compareCommand,
+    historyCommand,
 };
 
 return await rootCommand.Parse(args).InvokeAsync();
