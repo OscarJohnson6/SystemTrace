@@ -20,6 +20,9 @@ public sealed partial class App : Application
             var dashboard = new DashboardViewModel(HistoryPath(desktop.Args ?? []));
             desktop.MainWindow = new MainWindow { DataContext = dashboard };
             _ = dashboard.RefreshCommand.ExecuteAsync(null);
+
+            // Closing the window while recording must still save the samples buffered since the last save.
+            desktop.Exit += (_, _) => dashboard.Dispose();
         }
 
         base.OnFrameworkInitializationCompleted();

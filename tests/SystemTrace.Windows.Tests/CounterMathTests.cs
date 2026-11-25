@@ -1,0 +1,54 @@
+using SystemTrace.Windows.Metrics;
+
+namespace SystemTrace.Windows.Tests;
+
+public class CounterMathTests
+{
+    [Fact]
+    public void GpuUtilizationAddsUpProcessesPerEngineTypeAndReportsTheBusiestType()
+    {
+        var instances = new Dictionary<string, double>
+        {
+            ["pid_100_luid_0x0_0xD2E6_phys_0_eng_0_engtype_3D"] = 40,
+            ["pid_200_luid_0x0_0xD2E6_phys_0_eng_0_engtype_3D"] = 25,
+            ["pid_200_luid_0x0_0xD2E6_phys_0_eng_3_engtype_VideoDecode"] = 80,
+            ["pid_300_luid_0x0_0xD2E6_phys_0_eng_1_engtype_Copy"] = 5,
+        };
+
+        var (overall, threeD) = CounterMath.GpuUtilization(instances);
+
+        Assert.Equal(65, threeD);
+        Assert.Equal(80, overall);
+    }
+
+    [Fact]
+    public void GpuUtilizationIsCappedAt100()
+    {
+        var (overall, threeD) = CounterMath.GpuUtilization(new Dictionary<string, double>
+        {
+            ["pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D"] = 70,
+            ["pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D"] = 45,
+        });
+
+        Assert.Equal(100, threeD);
+        Assert.Equal(100, overall);
+    }
+
+    [Theory]
+    [InlineData("0 C:", "0")]
+    [InlineData("1 D: E:", "1")]
+    [InlineData("_Total", null)]
+    public void DiskNumberIsTheLeadingNumber(string instance, string? expected)
+    {
+        Assert.Equal(expected, CounterMath.DiskNumber(instance));
+    }
+
+    [Theory]
+    [InlineData(95, 5)]
+    [InlineData(100.4, 0)]
+    [InlineData(-0.3, 100)]
+    public void ActiveTimeIsTheInverseOfIdleTimeClamped(double idle, double active)
+    {
+        Assert.Equal(active, CounterMath.ActivePercent(idle), precision: 6);
+    }
+}

@@ -123,7 +123,9 @@ Roughly in order of importance:
 5. **Finding keys include Windows' text**, such as the PCI device string. If Windows changes that text, the finding gets a new ID.
 6. **Formatting is duplicated between front ends.** The CLI's text output and the dashboard ViewModel each format findings and configuration their own way. Shared wording (like `CrashKindText`) lives in Core; more could move there if they drift.
 7. **Comparing before and after a note is CLI-only** (`systemtrace compare`). The GUI can resolve findings and add notes.
-8. **The ViewModel has no automated tests.** Its logic was checked by driving the real window with Windows UI Automation against a scratch database; moving more of it into Core (like `Timeline`) would make it testable.
+8. **Recordings can't be viewed yet.** They're saved and counted (`systemtrace history`), but nothing shows "the five minutes before CRASH-021" yet. That view is the reason they're recorded.
+9. **Performance counter names are localized.** "Processor" and "GPU Engine" are the English names; on a non-English Windows, those categories won't be found and their metrics will be missing (reported as absent, not as 0).
+10. **The ViewModel has no automated tests.** Its logic was checked by driving the real window with Windows UI Automation against a scratch database; moving more of it into Core (like `Timeline`) would make it testable.
 
 ## 9. The desktop app (Avalonia)
 
@@ -147,3 +149,14 @@ How the pieces connect:
 - **Dates are typed, not picked:** the "when" fields accept the CLI's `--at` formats and reuse its parser. A date picker changed its date when the mouse wheel passed over it while scrolling the page.
 - **Charts are drawn with plain controls**, not a chart library: each bar is a vertical stack of `Border`s whose heights the ViewModel computes, in a one-row `UniformGrid`. The bucketing (which day, week or month an event falls in) is [Timeline.cs](../src/SystemTrace.Core/Analysis/Timeline.cs) in Core, with tests. There are two charts because their scales differ: a few crashes a month versus hundreds of background errors a day.
 - **Scratch databases:** `SystemTrace --history-db test.db` works like the CLI option, for experimenting without touching the real history.
+
+## 10. Live recording
+
+Recording isn't meant to compete with Task Manager's live graphs. Its job is to *keep* the minutes before a crash or freeze, so they can be examined afterwards. That's why it's a small card with Start and Stop, not its own screen.
+
+- **What's read:** [WindowsMetricSource.cs](../src/SystemTrace.Windows/Metrics/WindowsMetricSource.cs) reads Windows performance counters, the same source Task Manager uses, once per second: CPU total and busiest core, memory in use, each physical disk's active time and response time, GPU utilization (busiest engine type, as Task Manager shows it) and VRAM in use. Metric names include their unit ([Metrics.cs](../src/SystemTrace.Core/Models/Metrics.cs)), and a metric the system can't provide is left out, never recorded as 0.
+- **Rate counters need two readings:** "CPU %" is the change in busy time between two readings. [CategorySampler.cs](../src/SystemTrace.Windows/Metrics/CategorySampler.cs) reads a whole counter category in one call and keeps the previous reading to compare against, so the first reading only primes it.
+- **The recorder:** [Recorder.cs](../src/SystemTrace.Services/Recorder.cs) runs on a background thread with a `PeriodicTimer`. It buffers samples and writes them every 10 seconds, so a sudden power loss loses at most 10 seconds instead of costing a disk write every second. Stopping, or closing the app, writes whatever is buffered. A session that never got a stop time ended unexpectedly, which makes it exactly the recording worth looking at.
+- **Storage:** schema version 2 added `recording_sessions` and `samples` ([HistoryStore.cs](../src/SystemTrace.Storage/HistoryStore.cs)). Each sample is one row with that moment's metrics as JSON, because the set of metrics varies by machine (number of disks, whether there's a GPU). Samples older than 24 hours are deleted, about 25 MB per day of recording.
+- **Updating the UI from a background thread:** the recorder reports progress through `IProgress<RecorderStatus>`. The ViewModel passes a `Progress<T>`, which remembers the UI thread it was created on and delivers each report there, so the background thread never touches bound properties directly.
+- **Tests:** [RecorderTests.cs](../tests/SystemTrace.Services.Tests/RecorderTests.cs) drives the recorder with a fake metric source at 20 ms intervals and checks that samples are saved while it runs, all are saved on stop, and a failing sensor stops recording with a reason.

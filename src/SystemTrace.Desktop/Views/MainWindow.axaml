@@ -18,6 +18,45 @@
     $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand
   -->
 
+  <Window.Resources>
+    <!-- One chart bar: a faint guide line from its date label up, then its colored segments stacked from the bottom.
+         Shared by both charts, so they always look the same. -->
+    <DataTemplate x:Key="ChartBarTemplate" x:DataType="vm:ChartBar">
+      <DockPanel Margin="1,0" Background="Transparent" ToolTip.Tip="{Binding Tooltip}">
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="10" Text="{Binding Label}"
+                   HorizontalAlignment="Left" Margin="0,4,0,0" ClipToBounds="False" />
+        <Grid>
+          <!-- Drawn first, so it sits behind the bar. -->
+          <Border Width="1" HorizontalAlignment="Left" Background="{DynamicResource MutedBrush}" Opacity="0.5"
+                  IsVisible="{Binding HasLabel}" />
+          <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Bottom">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ChartSegment">
+                <Border Height="{Binding Height}" Background="{Binding Brush}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </DockPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="LegendTemplate" x:DataType="vm:LegendItem">
+      <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
+        <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
+        <TextBlock Classes="muted" FontSize="12" Text="{Binding Name}" />
+        <TextBlock Classes="muted" FontSize="12" Text="{Binding Count}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <ItemsPanelTemplate x:Key="BarsPanel">
+      <UniformGrid Rows="1" />
+    </ItemsPanelTemplate>
+
+    <ItemsPanelTemplate x:Key="WrapPanelTemplate">
+      <WrapPanel />
+    </ItemsPanelTemplate>
+  </Window.Resources>
+
   <Grid>
     <DockPanel Margin="20">
 
@@ -59,86 +98,18 @@
               <StackPanel Spacing="18">
                 <StackPanel Spacing="6">
                   <TextBlock Classes="heading" Text="{Binding IncidentChartTitle}" />
-                  <ItemsControl ItemsSource="{Binding IncidentBars}" Height="140">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <UniformGrid Rows="1" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:ChartBar">
-                        <DockPanel Margin="1,0" Background="Transparent" ToolTip.Tip="{Binding Tooltip}">
-                          <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="10" Text="{Binding Label}"
-                                     HorizontalAlignment="Left" Margin="0,4,0,0" ClipToBounds="False" />
-                          <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Bottom">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="vm:ChartSegment">
-                                <Border Height="{Binding Height}" Background="{Binding Brush}" />
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </DockPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <ItemsControl ItemsSource="{Binding IncidentLegend}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <WrapPanel />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:LegendItem">
-                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
-                          <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
-                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Name}" />
-                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Count}" />
-                        </StackPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding IncidentBars}" Height="140"
+                                ItemsPanel="{StaticResource BarsPanel}" ItemTemplate="{StaticResource ChartBarTemplate}" />
+                  <ItemsControl ItemsSource="{Binding IncidentLegend}"
+                                ItemsPanel="{StaticResource WrapPanelTemplate}" ItemTemplate="{StaticResource LegendTemplate}" />
                 </StackPanel>
 
                 <StackPanel Spacing="6">
                   <TextBlock Classes="heading" Text="{Binding EventChartTitle}" />
-                  <ItemsControl ItemsSource="{Binding EventBars}" Height="140">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <UniformGrid Rows="1" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:ChartBar">
-                        <DockPanel Margin="1,0" Background="Transparent" ToolTip.Tip="{Binding Tooltip}">
-                          <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="10" Text="{Binding Label}"
-                                     HorizontalAlignment="Left" Margin="0,4,0,0" ClipToBounds="False" />
-                          <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Bottom">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="vm:ChartSegment">
-                                <Border Height="{Binding Height}" Background="{Binding Brush}" />
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </DockPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <ItemsControl ItemsSource="{Binding EventLegend}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <WrapPanel />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:LegendItem">
-                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
-                          <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
-                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Name}" />
-                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Count}" />
-                        </StackPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding EventBars}" Height="140"
+                                ItemsPanel="{StaticResource BarsPanel}" ItemTemplate="{StaticResource ChartBarTemplate}" />
+                  <ItemsControl ItemsSource="{Binding EventLegend}"
+                                ItemsPanel="{StaticResource WrapPanelTemplate}" ItemTemplate="{StaticResource LegendTemplate}" />
                 </StackPanel>
 
                 <TextBlock Classes="muted" FontSize="12" Text="Hover over a bar for its counts." />
@@ -154,7 +125,7 @@
                   <TextBlock Classes="columnHeader" Text="ID" />
                   <TextBlock Grid.Column="1" Classes="columnHeader" Text="Description" />
                   <TextBlock Grid.Column="2" Classes="columnHeader" Text="Occurrences" HorizontalAlignment="Right" />
-                  <TextBlock Grid.Column="3" Classes="columnHeader" Text="First .. last seen" Margin="16,0,0,0" />
+                  <TextBlock Grid.Column="3" Classes="columnHeader" Text="First, last seen" Margin="16,0,0,0" />
                 </Grid>
                 <ItemsControl ItemsSource="{Binding Attention}">
                   <ItemsControl.ItemTemplate>
@@ -165,6 +136,17 @@
                           <SelectableTextBlock Text="{Binding Title}" TextWrapping="Wrap" />
                           <SelectableTextBlock Classes="critical" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsRecurred}" />
                           <SelectableTextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsResolved}" />
+                          <!-- With more than two occurrences, the First/Last columns can't show them all: list every date on demand. -->
+                          <Expander Header="{Binding DateListHeader}" IsVisible="{Binding HasDateList}"
+                                    Margin="0,4,0,0" Padding="12,6" HorizontalAlignment="Stretch">
+                            <ItemsControl ItemsSource="{Binding Dates}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                  <SelectableTextBlock Classes="mono" Text="{Binding}" Margin="0,1" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </Expander>
                         </StackPanel>
                         <SelectableTextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
                         <SelectableTextBlock Grid.Column="3" Classes="muted" Text="{Binding Span}" Margin="16,0,0,0" />
@@ -212,6 +194,25 @@
 
           <!-- ===== Right column ===== -->
           <StackPanel Grid.Column="2" Spacing="16">
+
+            <!-- Live recording: start/stop and a running account of what has been recorded. -->
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto,8,Auto">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Classes="heading" Text="Live recording" Margin="0" />
+                    <Ellipse Width="10" Height="10" Fill="{DynamicResource CriticalBrush}" VerticalAlignment="Center"
+                             IsVisible="{Binding IsRecording}" ToolTip.Tip="Recording" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Start" Classes="accent" Command="{Binding StartRecordingCommand}"
+                          IsEnabled="{Binding CanStartRecording}" />
+                  <Button Grid.Column="3" Content="Stop" Command="{Binding StopRecordingCommand}"
+                          IsEnabled="{Binding IsRecording}" />
+                </Grid>
+                <SelectableTextBlock Classes="muted" Text="{Binding RecordingStatus}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
             <Border Classes="card">
               <StackPanel>
                 <TextBlock Classes="heading" Text="Configuration" />
@@ -241,12 +242,14 @@
                 </Grid>
                 <SelectableTextBlock Classes="critical" Text="{Binding NoteError}" TextWrapping="Wrap"
                                      IsVisible="{Binding NoteError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <!-- All three columns use the same font, so their text shares one baseline; the
+                     earlier fixed-width date sat lower than the note beside it. -->
                 <ItemsControl ItemsSource="{Binding Notes}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:NoteItem">
-                      <Grid ColumnDefinitions="40,130,*" Margin="0,3">
-                        <SelectableTextBlock Classes="mono muted" Text="{Binding Id}" />
-                        <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding When}" />
+                      <Grid ColumnDefinitions="44,140,*" Margin="0,3">
+                        <SelectableTextBlock Classes="muted" Text="{Binding Id}" />
+                        <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding When}" />
                         <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
                       </Grid>
                     </DataTemplate>

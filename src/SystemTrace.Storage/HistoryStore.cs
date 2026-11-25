@@ -74,6 +74,27 @@ public sealed class HistoryStore : IDisposable
             note TEXT
         );
         """,
+
+        // 2: live recording. One row per sample holding all of that moment's metrics as JSON:
+        // the set of metrics varies by machine (number of disks, GPU present), so fixed columns don't fit.
+        """
+        CREATE TABLE recording_sessions (
+            id INTEGER PRIMARY KEY,
+            started_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            stopped_utc_ticks INTEGER,
+            interval_ms INTEGER NOT NULL,
+            sample_count INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE samples (
+            session_id INTEGER NOT NULL REFERENCES recording_sessions (id),
+            utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            values_json TEXT NOT NULL
+        );
+        CREATE INDEX samples_by_time ON samples (utc_ticks);
+        """,
     ];
 
     private static readonly string[] EventParameterNames =
@@ -344,6 +365,122 @@ public sealed class HistoryStore : IDisposable
 
         return resolutions;
     }
+
+    // ---- Recordings ----
+
+    public long StartRecordingSession(DateTimeOffset startedAt, TimeSpan interval)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO recording_sessions (started_utc_ticks, offset_minutes, interval_ms) VALUES ($ticks, $offset, $interval);
+            SELECT last_insert_rowid();
+            """;
+        command.Parameters.AddWithValue("$ticks", startedAt.UtcTicks);
+        command.Parameters.AddWithValue("$offset", (int)startedAt.Offset.TotalMinutes);
+        command.Parameters.AddWithValue("$interval", (long)interval.TotalMilliseconds);
+        return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>Appends samples and adds them to the session's count, in one transaction.</summary>
+    public void SaveSamples(long sessionId, IReadOnlyCollection<MetricSample> samples)
+    {
+        if (samples.Count == 0)
+        {
+            return;
+        }
+
+        using var transaction = _connection.BeginTransaction();
+        using (var insert = _connection.CreateCommand())
+        {
+            insert.CommandText = "INSERT INTO samples (session_id, utc_ticks, offset_minutes, values_json) VALUES ($session, $ticks, $offset, $values)";
+            var session = insert.Parameters.Add("$session", SqliteType.Integer);
+            var ticks = insert.Parameters.Add("$ticks", SqliteType.Integer);
+            var offset = insert.Parameters.Add("$offset", SqliteType.Integer);
+            var values = insert.Parameters.Add("$values", SqliteType.Text);
+            session.Value = sessionId;
+            foreach (var sample in samples)
+            {
+                ticks.Value = sample.Timestamp.UtcTicks;
+                offset.Value = (int)sample.Timestamp.Offset.TotalMinutes;
+                values.Value = JsonSerializer.Serialize(sample.Values, JsonOptions);
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        using (var count = _connection.CreateCommand())
+        {
+            count.CommandText = "UPDATE recording_sessions SET sample_count = sample_count + $added WHERE id = $session";
+            count.Parameters.AddWithValue("$added", samples.Count);
+            count.Parameters.AddWithValue("$session", sessionId);
+            count.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    public void FinishRecordingSession(long sessionId, DateTimeOffset stoppedAt)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "UPDATE recording_sessions SET stopped_utc_ticks = $ticks WHERE id = $session";
+        command.Parameters.AddWithValue("$ticks", stoppedAt.UtcTicks);
+        command.Parameters.AddWithValue("$session", sessionId);
+        command.ExecuteNonQuery();
+    }
+
+    public List<RecordingSession> GetRecordingSessions()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, started_utc_ticks, offset_minutes, stopped_utc_ticks, interval_ms, sample_count
+            FROM recording_sessions ORDER BY started_utc_ticks
+            """;
+        var sessions = new List<RecordingSession>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var started = ReadTime(reader, 1, 2);
+            DateTimeOffset? stopped = reader.IsDBNull(3)
+                ? null
+                : new DateTimeOffset(reader.GetInt64(3), TimeSpan.Zero).ToOffset(started.Offset);
+            sessions.Add(new RecordingSession(reader.GetInt64(0), started, stopped, TimeSpan.FromMilliseconds(reader.GetInt64(4)), reader.GetInt32(5)));
+        }
+
+        return sessions;
+    }
+
+    /// <summary>Samples in [from, to], oldest first.</summary>
+    public List<MetricSample> GetSamples(DateTimeOffset from, DateTimeOffset to)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT utc_ticks, offset_minutes, values_json FROM samples
+            WHERE utc_ticks BETWEEN $from AND $to ORDER BY utc_ticks
+            """;
+        command.Parameters.AddWithValue("$from", from.UtcTicks);
+        command.Parameters.AddWithValue("$to", to.UtcTicks);
+        var samples = new List<MetricSample>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            samples.Add(new MetricSample(
+                ReadTime(reader, 0, 1),
+                JsonSerializer.Deserialize<Dictionary<string, double>>(reader.GetString(2), JsonOptions) ?? []));
+        }
+
+        return samples;
+    }
+
+    /// <summary>Deletes samples older than the cutoff, keeping the history's size bounded.</summary>
+    /// <returns>How many samples were deleted.</returns>
+    public int PruneSamples(DateTimeOffset olderThan)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "DELETE FROM samples WHERE utc_ticks < $cutoff";
+        command.Parameters.AddWithValue("$cutoff", olderThan.UtcTicks);
+        return command.ExecuteNonQuery();
+    }
+
+    public long CountSamples() => Scalar("SELECT COUNT(*) FROM samples");
 
     // ---- Helpers ----
 

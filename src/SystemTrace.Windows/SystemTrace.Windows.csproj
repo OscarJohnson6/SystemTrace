@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.0" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.0" />
     <PackageReference Include="System.Management" Version="11.0.0" />
   </ItemGroup>
 

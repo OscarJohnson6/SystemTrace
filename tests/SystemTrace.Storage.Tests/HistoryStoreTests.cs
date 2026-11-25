@@ -103,6 +103,41 @@ public sealed class HistoryStoreTests : IDisposable
         Assert.Empty(store.GetResolutions());
     }
 
+    [Fact]
+    public void RecordingSessionKeepsItsSamplesAndCount()
+    {
+        using var store = HistoryStore.Open(DatabasePath);
+        var session = store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+
+        store.SaveSamples(session, [Sample(Time.AddSeconds(1), cpu: 12.5), Sample(Time.AddSeconds(2), cpu: 80)]);
+        store.SaveSamples(session, [Sample(Time.AddSeconds(3), cpu: 5)]);
+
+        var saved = Assert.Single(store.GetRecordingSessions());
+        Assert.Equal(3, saved.SampleCount);
+        Assert.Null(saved.StoppedAt);
+
+        store.FinishRecordingSession(session, Time.AddSeconds(4));
+        Assert.Equal(Time.AddSeconds(4), store.GetRecordingSessions()[0].StoppedAt);
+
+        var samples = store.GetSamples(Time, Time.AddSeconds(2));
+        Assert.Equal([12.5, 80], samples.Select(s => s.Values[MetricNames.CpuTotal]));
+        Assert.Equal(Time.AddSeconds(1), samples[0].Timestamp);
+    }
+
+    [Fact]
+    public void PruningDeletesOnlyOlderSamples()
+    {
+        using var store = HistoryStore.Open(DatabasePath);
+        var session = store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+        store.SaveSamples(session, [Sample(Time.AddHours(-30), cpu: 1), Sample(Time, cpu: 2)]);
+
+        Assert.Equal(1, store.PruneSamples(Time.AddHours(-24)));
+        Assert.Equal(1, store.CountSamples());
+    }
+
+    private static MetricSample Sample(DateTimeOffset time, double cpu) =>
+        new(time, new Dictionary<string, double> { [MetricNames.CpuTotal] = cpu });
+
     private static DiagnosticEvent Event(DateTimeOffset time, long recordId) =>
         new("Microsoft-Windows-Kernel-Power", "System", 41, time, EventSeverity.Critical, EventKind.UnexpectedShutdown) { RecordId = recordId };
 

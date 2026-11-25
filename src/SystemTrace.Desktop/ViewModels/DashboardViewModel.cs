@@ -19,7 +19,7 @@ namespace SystemTrace.Desktop.ViewModels;
 /// [ObservableProperty] and [RelayCommand] are CommunityToolkit.Mvvm source generators: they
 /// write the INotifyPropertyChanged plumbing and ICommand wrappers at compile time.
 /// </remarks>
-public sealed partial class DashboardViewModel : ObservableObject
+public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 {
     private const int MaxRecentCrashes = 15;
     private const int MaxRecurringEvents = 12;
@@ -57,8 +57,121 @@ public sealed partial class DashboardViewModel : ObservableObject
         _historyPath = historyPath;
         SelectedWindow = WindowOptions[1];
         ResetNoteForm();
+
+        // Progress<T> captures the UI thread here, so the recorder's reports (made on its background
+        // thread) arrive on the UI thread, where bound properties can be updated.
+        if (PlatformServices.CreateMetricSource() is { } probe)
+        {
+            probe.Dispose();
+            _recorder = new Recorder(historyPath, () => PlatformServices.CreateMetricSource()!, new Progress<RecorderStatus>(ShowRecorderStatus));
+            CanRecord = true;
+            RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second and keeps the last "
+                + $"{Recorder.Retention.TotalHours:0} hours, so the minutes before a crash or freeze can be examined afterwards.";
+        }
+        else
+        {
+            RecordingStatus = "Live recording is not implemented on this platform yet.";
+        }
+
         _initialized = true;
     }
+
+    // ---- Live recording ----
+
+    private readonly Recorder? _recorder;
+
+    [ObservableProperty]
+    public partial bool CanRecord { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartRecording))]
+    public partial bool IsRecording { get; set; }
+
+    public bool CanStartRecording => CanRecord && !IsRecording;
+
+    [ObservableProperty]
+    public partial string RecordingStatus { get; set; } = string.Empty;
+
+    [RelayCommand]
+    private void StartRecording()
+    {
+        _recorder?.Start();
+        IsRecording = true;
+    }
+
+    [RelayCommand]
+    private async Task StopRecordingAsync()
+    {
+        if (_recorder is not null)
+        {
+            RecordingStatus = "Stopping and saving the remaining samples...";
+            await _recorder.StopAsync();
+        }
+    }
+
+    /// <summary>Called when the app closes: stops recording and saves what's buffered, so the end of a recording isn't lost.</summary>
+    public void Dispose() => _recorder?.Dispose();
+
+    private void ShowRecorderStatus(RecorderStatus status)
+    {
+        IsRecording = status.IsRecording;
+        if (status.StartedAt is not { } started)
+        {
+            return;
+        }
+
+        if (status.IsRecording)
+        {
+            var elapsed = DateTimeOffset.Now - started;
+            var saved = status.LastSavedAt is { } at ? $" Last saved {at.LocalDateTime:HH:mm:ss}." : " Not saved yet (saves every 10 s).";
+            RecordingStatus = $"Recording since {started.LocalDateTime:HH:mm:ss}: {status.SampleCount} samples over {Duration(elapsed)}.{saved}"
+                + (status.Latest is { } latest ? $"{Environment.NewLine}Latest: {DescribeSample(latest)}" : string.Empty);
+        }
+        else
+        {
+            var stopped = status.StoppedAt ?? DateTimeOffset.Now;
+            RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}.")
+                + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
+                + $" ({Duration(stopped - started)}). Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
+        }
+    }
+
+    // A short human summary of one sample; absent metrics are simply left out.
+    private static string DescribeSample(IReadOnlyDictionary<string, double> values)
+    {
+        var parts = new List<string>();
+        void Percent(string label, string metric)
+        {
+            if (values.TryGetValue(metric, out var value))
+            {
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{label} {value:0}%"));
+            }
+        }
+
+        Percent("CPU", MetricNames.CpuTotal);
+        Percent("busiest core", MetricNames.CpuBusiestCore);
+        Percent("memory", MetricNames.MemoryUsed);
+        Percent("GPU", MetricNames.GpuUtilization);
+        if (values.TryGetValue(MetricNames.GpuDedicatedMemory, out var vram))
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"VRAM {vram / (1024.0 * 1024 * 1024):0.0} GiB"));
+        }
+
+        var busiestDisk = values.Where(kv => kv.Key.StartsWith("disk.", StringComparison.Ordinal) && kv.Key.EndsWith(".active_percent", StringComparison.Ordinal))
+            .OrderByDescending(kv => kv.Value)
+            .FirstOrDefault();
+        if (busiestDisk.Key is not null)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"busiest disk {busiestDisk.Value:0}% active"));
+        }
+
+        return parts.Count == 0 ? "no metrics available" : string.Join(", ", parts);
+    }
+
+    private static string Duration(TimeSpan span) =>
+        span.TotalHours >= 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalHours} h {span.Minutes} min")
+            : string.Create(CultureInfo.InvariantCulture, $"{span.Minutes} min {span.Seconds} s");
 
     public IReadOnlyList<WindowOption> WindowOptions { get; } =
     [
@@ -344,6 +457,17 @@ public sealed partial class DashboardViewModel : ObservableObject
         var findings = overview.Findings;
         bool Visible(Finding f) => ShowResolved || f.State != FindingState.Resolved;
 
+        // When each finding occurred, for the "All N dates" lists. Crash findings are made of incidents,
+        // event findings of individual events, grouped by the same keys FindingReview uses.
+        var occurrences = crashes
+            .GroupBy(FindingReview.KeyFor, StringComparer.Ordinal)
+            .Select(g => (g.Key, Times: g.Select(c => c.DetectedAt)))
+            .Concat(overview.Events
+                .GroupBy(FindingReview.KeyFor, StringComparer.Ordinal)
+                .Select(g => (g.Key, Times: g.Select(e => e.Timestamp))))
+            .ToDictionary(x => x.Key, x => x.Times.OrderByDescending(t => t).Select(Format).ToList(), StringComparer.Ordinal);
+        FindingItem ToItem(Finding f) => ToFindingItem(f, occurrences.GetValueOrDefault(f.Key) ?? []);
+
         Replace(Attention, findings
             .Where(f => f.State == FindingState.Recurred)
             .Concat(findings
@@ -481,7 +605,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         Replace(Configuration, lines);
     }
 
-    private static FindingItem ToItem(Finding finding)
+    private static FindingItem ToFindingItem(Finding finding, IReadOnlyList<string> dates)
     {
         var status = finding.Resolution is not { } resolution
             ? null
@@ -494,11 +618,13 @@ public sealed partial class DashboardViewModel : ObservableObject
             finding.ShortId,
             finding.Title.Replace("Microsoft-Windows-", string.Empty, StringComparison.Ordinal),
             string.Create(CultureInfo.InvariantCulture, $"{finding.Count}x"),
+            // A comma, not "..": the two dates are separate occurrences, not a continuous period.
             finding.FirstSeen.Date == finding.LastSeen.Date
                 ? $"{finding.FirstSeen.LocalDateTime:yyyy-MM-dd}"
-                : $"{finding.FirstSeen.LocalDateTime:yyyy-MM-dd} .. {finding.LastSeen.LocalDateTime:yyyy-MM-dd}",
+                : $"{finding.FirstSeen.LocalDateTime:yyyy-MM-dd}, {finding.LastSeen.LocalDateTime:yyyy-MM-dd}",
             status,
-            finding.State);
+            finding.State,
+            dates);
     }
 
     // Replacing contents (rather than the collection) keeps the bindings attached to the same object.

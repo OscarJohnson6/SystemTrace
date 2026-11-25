@@ -1,0 +1,100 @@
+using System.Collections.Concurrent;
+using SystemTrace.Core.Interfaces;
+using SystemTrace.Core.Models;
+using SystemTrace.Storage;
+
+namespace SystemTrace.Services.Tests;
+
+/// <summary>Drives the recorder with a fake metric source and a fast interval, against a temporary database.</summary>
+public sealed class RecorderTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("systemtrace-recorder-").FullName;
+
+    private string DatabasePath => Path.Combine(_folder, "history.db");
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public async Task EverySampleIsSavedWhenRecordingStops()
+    {
+        var statuses = new StatusLog();
+        var recorder = new Recorder(DatabasePath, () => new FakeSource(), statuses, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(60));
+
+        recorder.Start();
+        Assert.True(recorder.IsRecording);
+        await Task.Delay(300);
+        await recorder.StopAsync();
+        Assert.False(recorder.IsRecording);
+
+        using var store = HistoryStore.Open(DatabasePath);
+        var session = Assert.Single(store.GetRecordingSessions());
+        var final = statuses.Last;
+
+        Assert.False(final.IsRecording);
+        Assert.Null(final.Error);
+        Assert.True(final.SampleCount > 3, $"Expected several samples, got {final.SampleCount}.");
+        Assert.Equal(final.SampleCount, session.SampleCount);
+        Assert.Equal(final.SampleCount, store.CountSamples());
+        Assert.NotNull(session.StoppedAt);
+    }
+
+    [Fact]
+    public async Task SamplesAreSavedWhileRecordingNotOnlyAtTheEnd()
+    {
+        // The point of saving in batches: if the PC loses power, earlier samples are already on disk.
+        var recorder = new Recorder(DatabasePath, () => new FakeSource(), null, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(60));
+
+        recorder.Start();
+        await Task.Delay(300);
+        long savedWhileRunning;
+        using (var store = HistoryStore.Open(DatabasePath))
+        {
+            savedWhileRunning = store.CountSamples();
+        }
+
+        await recorder.StopAsync();
+        Assert.True(savedWhileRunning > 0, "No samples were saved before stopping.");
+    }
+
+    [Fact]
+    public async Task AFailingSourceStopsRecordingAndReportsWhy()
+    {
+        var statuses = new StatusLog();
+        var recorder = new Recorder(DatabasePath, () => new FakeSource(failAfter: 3), statuses, TimeSpan.FromMilliseconds(20));
+
+        recorder.Start();
+        await Task.Delay(400);
+
+        Assert.False(recorder.IsRecording);
+        Assert.Equal("sensor went away", statuses.Last.Error);
+    }
+
+    private sealed class FakeSource(int failAfter = int.MaxValue) : IMetricSource
+    {
+        private int _calls;
+
+        public IReadOnlyDictionary<string, double> Sample()
+        {
+            if (++_calls > failAfter)
+            {
+                throw new InvalidOperationException("sensor went away");
+            }
+
+            return new Dictionary<string, double> { [MetricNames.CpuTotal] = _calls };
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // Progress<T> would post to a synchronization context; tests want every report recorded immediately.
+    private sealed class StatusLog : IProgress<RecorderStatus>
+    {
+        private readonly ConcurrentQueue<RecorderStatus> _statuses = new();
+
+        public RecorderStatus Last => _statuses.Last();
+
+        public void Report(RecorderStatus value) => _statuses.Enqueue(value);
+    }
+}

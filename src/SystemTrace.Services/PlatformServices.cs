@@ -3,6 +3,7 @@ using SystemTrace.Linux;
 using SystemTrace.Windows;
 using SystemTrace.Windows.Configuration;
 using SystemTrace.Windows.Events;
+using SystemTrace.Windows.Metrics;
 
 namespace SystemTrace.Services;
 
@@ -41,6 +42,10 @@ public static class PlatformServices
 
         throw Unsupported();
     }
+
+    /// <returns>Null where live recording is not implemented yet (Linux: /proc and /sys support is planned).</returns>
+    public static IMetricSource? CreateMetricSource() =>
+        OperatingSystem.IsWindows() ? new WindowsMetricSource() : null;
 
     /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>

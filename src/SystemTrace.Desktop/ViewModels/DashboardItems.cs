@@ -10,9 +10,17 @@ namespace SystemTrace.Desktop.ViewModels;
 public sealed record WindowOption(string Label, string Since);
 
 /// <param name="Key">The finding's stable key, used when resolving it.</param>
+/// <param name="Span">"first, last" seen dates, or one date if they're the same day.</param>
 /// <param name="Status">Resolution state in words, or null for an unresolved finding.</param>
-public sealed record FindingItem(string Key, string ShortId, string Title, string Occurrences, string Span, string? Status, FindingState State)
+/// <param name="Dates">Every occurrence, newest first.</param>
+public sealed record FindingItem(
+    string Key, string ShortId, string Title, string Occurrences, string Span, string? Status, FindingState State, IReadOnlyList<string> Dates)
 {
+    /// <summary>With one or two occurrences, the First and Last columns already show every date.</summary>
+    public bool HasDateList => Dates.Count > 2;
+
+    public string DateListHeader => $"All {Dates.Count} dates";
+
     public bool IsRecurred => State == FindingState.Recurred;
 
     public bool IsResolved => State == FindingState.Resolved;
@@ -36,6 +44,10 @@ public sealed record ChartSegment(double Height, IBrush Brush);
 
 /// <param name="Label">Axis label; empty for bars between labels, so they don't overlap.</param>
 /// <param name="Segments">Top to bottom, as a vertical StackPanel draws them.</param>
-public sealed record ChartBar(string Label, IReadOnlyList<ChartSegment> Segments, string Tooltip);
+public sealed record ChartBar(string Label, IReadOnlyList<ChartSegment> Segments, string Tooltip)
+{
+    /// <summary>Labeled bars get a faint vertical guide line, so a bar can be traced down to its date.</summary>
+    public bool HasLabel => Label.Length > 0;
+}
 
 public sealed record LegendItem(string Name, IBrush Brush, int Count);

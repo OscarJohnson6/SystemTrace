@@ -139,6 +139,14 @@ internal static class HistoryCommands
             Console.WriteLine($"  #{snapshot.Id,-4} {TextFormat.DateTime(snapshot.TakenAt)}");
         }
 
+        var recordings = store.GetRecordingSessions();
+        TextFormat.Field(Console.Out, "Recordings", $"{recordings.Count} ({store.CountSamples()} samples kept)");
+        foreach (var recording in recordings)
+        {
+            var end = recording.StoppedAt is { } stopped ? TextFormat.DateTime(stopped) : "did not stop cleanly";
+            Console.WriteLine($"  #{recording.Id,-4} {TextFormat.DateTime(recording.StartedAt)} .. {end}  {recording.SampleCount} samples");
+        }
+
         var notes = store.GetNotes();
         TextFormat.Field(Console.Out, "Notes", $"{notes.Count}");
         foreach (var note in notes)
