@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Avalonia desktop GUI. Presentation only: it calls the same SystemTrace.Services code as the
+    CLI, so both always show the same findings.
+  -->
+
+  <PropertyGroup>
+    <!-- WinExe: a GUI app, so Windows doesn't open a console window alongside it. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>SystemTrace</AssemblyName>
+    <!-- Bindings are checked at build time against x:DataType, so a typo in XAML is a compile error. -->
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SystemTrace.Services\SystemTrace.Services.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+</Project>

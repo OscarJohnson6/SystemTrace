@@ -5,27 +5,32 @@ How SystemTrace is built and why. Written for someone coming to C# from Java, Ja
 ## 1. The big picture
 
 ```
-                 SystemTrace.Cli  (later: SystemTrace.Desktop, the Avalonia GUI)
-                 commands, text/JSON output; the only part that picks a platform
-                        |                         |
-          +-------------+-------------+           |
-          v                           v           v
-  SystemTrace.Windows         SystemTrace.Linux    SystemTrace.Storage
-  event logs, WMI, registry   /proc, /sys          SQLite history
-          |                           |           |
-          +-------------+-------------+-----------+
-                        v
-                 SystemTrace.Core
+        SystemTrace.Cli                    SystemTrace.Desktop
+        commands, text/JSON output         Avalonia GUI (MVVM)
+                    |                              |
+                    +--------------+---------------+
+                                   v
+                          SystemTrace.Services
+        picks the platform, syncs history, loads an analyzed overview
+                                   |
+          +------------------------+------------------+
+          v                        v                  v
+  SystemTrace.Windows      SystemTrace.Linux    SystemTrace.Storage
+  event logs, WMI, registry  /proc, /sys        SQLite history
+          |                        |                  |
+          +------------------------+------------------+
+                                   v
+                           SystemTrace.Core
      models, interfaces, analysis, reporting (no OS code, no database)
 ```
 
 The one rule that matters: **dependencies only point down, toward Core.** Core knows nothing about Windows, Linux, SQLite or the console.
 
 - **Most of the logic can be tested without a real PC.** Crash grouping, signatures, findings and comparisons are all in Core, so tests feed them made-up events.
-- **The GUI reuses everything.** Avalonia calls the same Core and Storage code as the CLI. Only the screens are new.
+- **Both front ends share one path.** The CLI and the GUI both load data through [EventOverviewLoader.cs](../src/SystemTrace.Services/EventOverviewLoader.cs) (sync → load → analyze → review), so they can't show different findings.
 - **Linux is just another implementation.** `ISystemInfoProvider` has a Windows and a Linux version, and Core doesn't care which one it gets.
 
-[PlatformServices.cs](../src/SystemTrace.Cli/PlatformServices.cs) is the only place that picks one, with `OperatingSystem.IsWindows()`.
+[PlatformServices.cs](../src/SystemTrace.Services/PlatformServices.cs) is the only place that picks one, with `OperatingSystem.IsWindows()`.
 
 ## 2. Core: the models
 
@@ -116,14 +121,22 @@ Roughly in order of importance:
 3. **The 10-minute window is a heuristic.** If the PC sits at the login screen for a long time, the bugcheck report could arrive late and split off into its own incident.
 4. **`compare` uses all history as "before"**, which can mix in periods with unrelated problems. It needs a `--before 30d` option.
 5. **Finding keys include Windows' text**, such as the PCI device string. If Windows changes that text, the finding gets a new ID.
-6. **The formatting code is console-only.** The GUI needs view models instead, but the data comes from Core, so that's new code rather than a rewrite.
+6. **Formatting is duplicated between front ends.** The CLI's text output and the dashboard ViewModel each format findings and configuration their own way. Shared wording (like `CrashKindText`) lives in Core; more could move there if they drift.
+7. **The GUI only has the dashboard.** Resolving findings, adding notes and comparing still need the CLI.
 
-## 9. Where Avalonia fits
+## 9. The desktop app (Avalonia)
 
-Avalonia uses **MVVM** (Model-View-ViewModel):
+[SystemTrace.Desktop/](../src/SystemTrace.Desktop/) uses **MVVM** (Model-View-ViewModel):
 
 - **Models** are what Core already has.
-- **ViewModels** are C# classes holding what a screen shows, such as a list of findings or a "loading" flag. They call Core and Storage just like the CLI handlers do.
-- **Views** are `.axaml` files (XAML layouts) that *bind* to ViewModel properties. When a property changes, the screen updates itself. This is similar to React state, but declared in markup instead of re-rendering in code.
+- **ViewModels** hold what a screen shows. [DashboardViewModel.cs](../src/SystemTrace.Desktop/ViewModels/DashboardViewModel.cs) loads data through Services, exactly like the CLI, and turns it into display-ready rows ([DashboardItems.cs](../src/SystemTrace.Desktop/ViewModels/DashboardItems.cs)). It never touches a control.
+- **Views** are `.axaml` files. [MainWindow.axaml](../src/SystemTrace.Desktop/Views/MainWindow.axaml) *binds* to ViewModel properties: `Text="{Binding Summary}"` shows the property, and the screen updates whenever it changes. This is similar to React state, but declared in markup instead of re-rendering in code. Its code-behind file is empty on purpose.
 
-A dashboard ViewModel does what `EventsCommand` does: sync, load, analyze, review. The difference is that it exposes the results as properties for the screen instead of printing them.
+How the pieces connect:
+
+- **Startup:** [Program.cs](../src/SystemTrace.Desktop/Program.cs) starts Avalonia. [App.axaml.cs](../src/SystemTrace.Desktop/App.axaml.cs) creates the window, gives it the ViewModel as its `DataContext`, and starts the first refresh.
+- **Generated code:** `[ObservableProperty]` and `[RelayCommand]` come from CommunityToolkit.Mvvm. At compile time they write the change notifications and the `RefreshCommand` the Refresh button binds to. `partial` on a class or property means "the compiler writes the other half".
+- **Compiled bindings:** `x:DataType` tells the compiler which ViewModel a view binds to, so a misspelled property name in XAML is a build error instead of a silently empty field.
+- **Threading:** the refresh runs the blocking work (event log, WMI, SQLite) inside `Task.Run`, so the window never freezes. After the `await`, code is back on the UI thread, where it's safe to update bound properties.
+- **Theme:** colors are defined once per theme in [App.axaml](../src/SystemTrace.Desktop/App.axaml) and follow the Windows light/dark setting.
+- **Fonts:** the app uses the system font, not the bundled Inter font. Inter replaces the x in `0x1A` with a multiplication sign, and stop codes must appear exactly as Windows reports them.

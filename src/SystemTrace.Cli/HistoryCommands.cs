@@ -1,6 +1,7 @@
 using System.Globalization;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
+using SystemTrace.Services;
 using SystemTrace.Storage;
 
 namespace SystemTrace.Cli;

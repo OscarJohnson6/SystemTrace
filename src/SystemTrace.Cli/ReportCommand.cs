@@ -4,6 +4,7 @@ using System.Text;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
 using SystemTrace.Core.Reporting;
+using SystemTrace.Services;
 using SystemTrace.Storage;
 
 namespace SystemTrace.Cli;
@@ -14,24 +15,21 @@ internal static class ReportCommand
     public static async Task<int> RunAsync(
         DateTimeOffset? since, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
-        if (PlatformServices.CreateEventLogProvider() is not { } eventLog)
+        var generatedAt = DateTimeOffset.Now;
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+
+        var configurationTask = PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+        if (await EventOverviewLoader.LoadAsync(store, since, cancellationToken) is not { } overview)
         {
             await Console.Error.WriteLineAsync("Reports need event collection, which is not implemented on this platform yet.");
             return 1;
         }
 
-        var generatedAt = DateTimeOffset.Now;
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
-
-        var configurationTask = PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
-        var (_, sources) = await HistorySync.SyncAsync(store, eventLog, cancellationToken);
         var configuration = await configurationTask;
         store.SaveSnapshotIfChanged(configuration);
 
-        var events = store.GetEvents(since);
-        var analysis = EventAnalyzer.Analyze(events);
-        var findings = FindingReview.Review(analysis, events, store.GetResolutions());
-        var collection = new EventCollectionResult(since, events, sources);
+        var (sources, analysis, findings) = (overview.Sources, overview.Analysis, overview.Findings);
+        var collection = new EventCollectionResult(since, overview.Events, sources);
 
         var report = ReportBuilder.Build(configuration, collection, analysis, findings, store.GetNotes(), ToolVersion(), generatedAt, redact);
         var json = JsonOutput.Serialize(report);

@@ -2,9 +2,9 @@ using SystemTrace.Core.Interfaces;
 using SystemTrace.Core.Models;
 using SystemTrace.Storage;
 
-namespace SystemTrace.Cli;
+namespace SystemTrace.Services;
 
-internal static class HistorySync
+public static class HistorySync
 {
     // Records can be written slightly out of order (the bugcheck report arrives minutes after boot),
     // so resume a little before the newest stored event; already stored events are ignored on import.

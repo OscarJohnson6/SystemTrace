@@ -39,7 +39,10 @@ How it all fits together, and why: [docs/architecture.md](docs/architecture.md).
 | `src/SystemTrace.Core` | Platform-neutral models and interfaces |
 | `src/SystemTrace.Windows` | Windows implementations (registry, Win32 APIs) |
 | `src/SystemTrace.Linux` | Linux implementations (`/proc`, `/sys`, `/etc/os-release`) |
-| `src/SystemTrace.Cli` | `systemtrace` command-line tool; the only project that picks a platform |
+| `src/SystemTrace.Storage` | SQLite history: events, snapshots, notes, resolutions |
+| `src/SystemTrace.Services` | Shared by both front ends: picks the platform, syncs history, loads analyzed overviews |
+| `src/SystemTrace.Cli` | `systemtrace` command-line tool |
+| `src/SystemTrace.Desktop` | Avalonia desktop app |
 | `tests/*` | xUnit tests; Linux parsers are tested against captured file samples, so they run on Windows too |
 
 ## Build and run
@@ -54,6 +57,15 @@ dotnet run --project src/SystemTrace.Cli -- info --json
 dotnet run --project src/SystemTrace.Cli -- config
 dotnet run --project src/SystemTrace.Cli -- events --since 30d
 ```
+
+## Desktop app
+
+```bash
+dotnet run --project src/SystemTrace.Desktop
+```
+
+A dashboard of findings that need attention, recent crashes, the current configuration and recurring events. It
+uses the same history database as the CLI.
 
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 

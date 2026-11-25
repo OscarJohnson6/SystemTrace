@@ -1,6 +1,7 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using SystemTrace.Cli;
 using SystemTrace.Core.Analysis;
+using SystemTrace.Services;
 using SystemTrace.Storage;
 
 const string InvalidSince = "Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.";

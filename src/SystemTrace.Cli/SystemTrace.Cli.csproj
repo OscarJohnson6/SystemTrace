@@ -8,9 +8,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SystemTrace.Core\SystemTrace.Core.csproj" />
-    <ProjectReference Include="..\SystemTrace.Windows\SystemTrace.Windows.csproj" />
-    <ProjectReference Include="..\SystemTrace.Linux\SystemTrace.Linux.csproj" />
     <ProjectReference Include="..\SystemTrace.Storage\SystemTrace.Storage.csproj" />
+    <ProjectReference Include="..\SystemTrace.Services\SystemTrace.Services.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -2,7 +2,9 @@
   <Folder Name="/src/">
     <Project Path="src/SystemTrace.Cli/SystemTrace.Cli.csproj" />
     <Project Path="src/SystemTrace.Core/SystemTrace.Core.csproj" />
+    <Project Path="src/SystemTrace.Desktop/SystemTrace.Desktop.csproj" />
     <Project Path="src/SystemTrace.Linux/SystemTrace.Linux.csproj" />
+    <Project Path="src/SystemTrace.Services/SystemTrace.Services.csproj" />
     <Project Path="src/SystemTrace.Storage/SystemTrace.Storage.csproj" />
     <Project Path="src/SystemTrace.Windows/SystemTrace.Windows.csproj" />
   </Folder>

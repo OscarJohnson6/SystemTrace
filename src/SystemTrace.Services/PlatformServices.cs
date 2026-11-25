@@ -4,13 +4,13 @@ using SystemTrace.Windows;
 using SystemTrace.Windows.Configuration;
 using SystemTrace.Windows.Events;
 
-namespace SystemTrace.Cli;
+namespace SystemTrace.Services;
 
 /// <summary>
 /// The one place that chooses a platform implementation. Everything else depends only
 /// on the Core interfaces. The OperatingSystem.Is* guards also satisfy the CA1416 analyzer.
 /// </summary>
-internal static class PlatformServices
+public static class PlatformServices
 {
     public static ISystemInfoProvider CreateSystemInfoProvider()
     {

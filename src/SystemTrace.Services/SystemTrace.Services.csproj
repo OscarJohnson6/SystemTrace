@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Application services shared by every front end (CLI, desktop GUI): choosing the platform
+    implementation, syncing the history, and loading an analyzed overview. Front ends contain
+    presentation only.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\SystemTrace.Core\SystemTrace.Core.csproj" />
+    <ProjectReference Include="..\SystemTrace.Windows\SystemTrace.Windows.csproj" />
+    <ProjectReference Include="..\SystemTrace.Linux\SystemTrace.Linux.csproj" />
+    <ProjectReference Include="..\SystemTrace.Storage\SystemTrace.Storage.csproj" />
+  </ItemGroup>
+
+</Project>

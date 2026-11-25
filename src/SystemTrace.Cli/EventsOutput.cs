@@ -48,7 +48,7 @@ internal static class EventsOutput
             .ToList();
         var hidden = crashes.Count - visible.Count;
 
-        var byKind = visible.GroupBy(c => c.Kind).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Describe(g.Key).ToLowerInvariant()}");
+        var byKind = visible.GroupBy(c => c.Kind).OrderBy(g => g.Key).Select(g => CrashKindText.Count(g.Key, g.Count()));
         writer.WriteLine(visible.Count == 0
             ? "Crashes and unexpected shutdowns: none"
             : $"Crashes and unexpected shutdowns: {visible.Count} ({string.Join(", ", byKind)}), newest first");
@@ -140,11 +140,5 @@ internal static class EventsOutput
     private static bool IsCoveredByResolution(DateTimeOffset time, Finding? finding) =>
         finding?.Resolution is { } resolution && time <= resolution.ResolvedAt;
 
-    private static string Describe(CrashKind kind) => kind switch
-    {
-        CrashKind.KernelCrash => "Kernel crash",
-        CrashKind.ForcedPowerOff => "Forced power-off",
-        CrashKind.UnexplainedShutdown => "Unexplained shutdown",
-        _ => kind.ToString(),
-    };
+    private static string Describe(CrashKind kind) => CrashKindText.Describe(kind);
 }
