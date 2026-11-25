@@ -240,7 +240,21 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     public ObservableCollection<TestItem> HardwareTests { get; } = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDumpsOrTests))]
     public partial bool HasHardwareTests { get; set; }
+
+    /// <summary>Crash dump files on disk, matched to their crashes, and crashes whose dump is gone.</summary>
+    public ObservableCollection<DumpItem> CrashDumps { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDumpsOrTests))]
+    public partial bool HasCrashDumps { get; set; }
+
+    /// <summary>The "Crash dumps and tests" card only appears when there's something to list.</summary>
+    public bool HasDumpsOrTests => HasCrashDumps || HasHardwareTests;
+
+    // The dump files found by the last refresh; matched to crashes whenever the overview is shown.
+    private IReadOnlyList<DumpFile> _dumpFiles = [];
 
     [ObservableProperty]
     public partial bool ShowResolved { get; set; }
@@ -358,6 +372,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                     var overview = await EventOverviewLoader.LoadAsync(store, since, until, cancellationToken);
                     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
+                    _dumpFiles = PlatformServices.ListCrashDumps() ?? [];
                     return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview));
                 },
                 cancellationToken);
@@ -395,6 +410,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     private void BeginResolve(FindingItem item)
     {
         ResolveTarget = item;
+        ResolveAsIgnore = false;
         ResolveWhen = NowText();
         ResolveNote = string.Empty;
         ResolveError = null;
@@ -411,14 +427,20 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!SinceParser.TryParsePointInTime(ResolveWhen, DateTimeOffset.Now, out var at))
+        // Ignoring has no "as of" date: it hides every occurrence, past and future.
+        var at = DateTimeOffset.Now;
+        if (!ResolveAsIgnore && !SinceParser.TryParsePointInTime(ResolveWhen, DateTimeOffset.Now, out at))
         {
             ResolveError = WhenFormatHelp;
             return;
         }
 
         var note = string.IsNullOrWhiteSpace(ResolveNote) ? null : ResolveNote.Trim();
-        if (!await TryWriteAsync(store => store.SetResolution(new FindingResolution(target.Key, at, note))))
+        var resolution = new FindingResolution(target.Key, at, note)
+        {
+            Kind = ResolveAsIgnore ? ResolutionKind.Ignored : ResolutionKind.Resolved,
+        };
+        if (!await TryWriteAsync(store => store.SetResolution(resolution)))
         {
             return;
         }
@@ -426,12 +448,32 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         ResolveTarget = null;
         await RefreshCommand.ExecuteAsync(null);
 
+        if (resolution.Kind == ResolutionKind.Ignored)
+        {
+            Status = $"Ignoring [{target.ShortId}]. It's still collected and charted, but hidden and never flagged. \"Show resolved and ignored\" lists it again.";
+            return;
+        }
+
         // Say immediately whether it has already happened again since the chosen date.
         var updated = _overview?.Findings.FirstOrDefault(f => f.Key == target.Key);
         Status = updated?.State == FindingState.Recurred
             ? $"Resolved [{target.ShortId}], but it has occurred {updated.CountSinceResolved} time(s) since {Format(at)}, so it is flagged RECURRED."
             : $"Resolved [{target.ShortId}] as of {Format(at)}. Older occurrences are hidden; if it happens again it will be flagged RECURRED.";
     }
+
+    /// <summary>The dialog's choice: false = "Fixed it" (resolve as of a date), true = "Ignore it" (known and harmless).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResolveAsFixed), nameof(ResolveConfirmLabel))]
+    public partial bool ResolveAsIgnore { get; set; }
+
+    /// <summary>The opposite of <see cref="ResolveAsIgnore"/>, so each radio button can bind to its own true/false.</summary>
+    public bool ResolveAsFixed
+    {
+        get => !ResolveAsIgnore;
+        set => ResolveAsIgnore = !value;
+    }
+
+    public string ResolveConfirmLabel => ResolveAsIgnore ? "Ignore" : "Resolve";
 
     [RelayCommand]
     private async Task UnresolveAsync(FindingItem item)
@@ -531,6 +573,17 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             e.Test.Summary,
             e.Test.FoundErrors)));
         HasHardwareTests = HardwareTests.Count > 0;
+
+        Replace(CrashDumps, DumpMatching.Match(crashes, _dumpFiles).Select(d =>
+        {
+            var crash = d.Crash?.BugCheck is { } bugCheck ? $"{bugCheck.Signature} {bugCheck.Name}" : null;
+            var size = d.SizeBytes is { } bytes ? string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0.0} MB") : null;
+            var detail = d.OnDisk
+                ? string.Join(", ", new[] { size, crash ?? "no matching crash in this period" }.OfType<string>())
+                : $"{crash}: no longer on disk (Windows deletes older dumps)";
+            return new DumpItem(Format(d.Time), d.FileName, detail, d.OnDisk);
+        }));
+        HasCrashDumps = CrashDumps.Count > 0;
 
         // When each finding occurred, for the "All N dates" lists. Crash findings are made of incidents,
         // event findings of individual events, grouped by the same keys FindingReview uses.

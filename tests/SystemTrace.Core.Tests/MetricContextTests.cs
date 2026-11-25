@@ -49,7 +49,7 @@ public class MetricContextTests
     {
         var memory = MetricContext.Describe(Summary(MetricNames.MemoryUsed, 30, 50), Hardware);
 
-        Assert.StartsWith("range 30.0%–50.0% of 64.0 GiB (19.2–32.0 GiB in use),", memory.Stats, StringComparison.Ordinal);
+        Assert.StartsWith("range (19.2–32.0 GiB in use) of 64.0 GiB, average 40.0%, peak at ", memory.Stats, StringComparison.Ordinal);
     }
 
     [Fact]

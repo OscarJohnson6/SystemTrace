@@ -62,7 +62,7 @@
     <DockPanel Margin="20">
 
       <!-- Header: title, summary, filters and refresh. -->
-      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,0,0,16">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,0,16">
         <StackPanel>
           <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
           <SelectableTextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
@@ -94,6 +94,21 @@
                      IsVisible="{Binding RangeError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
         <Button Grid.Column="3" VerticalAlignment="Center" Content="Refresh" Command="{Binding RefreshCommand}" />
+
+        <!-- Export: the same JSON report as the CLI's "report", for the period being shown. -->
+        <Button Grid.Column="4" VerticalAlignment="Center" Content="Export..." Margin="8,0,0,0" IsEnabled="{Binding !IsBusy}">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Spacing="8" Width="300">
+                <TextBlock FontWeight="SemiBold" Text="Export a JSON report" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                           Text="Configuration, crashes, findings, notes and the original log records for the period shown, in one file you can share or give to an AI assistant." />
+                <CheckBox Content="Hide machine and user names" IsChecked="{Binding ExportRedacted}" />
+                <Button Content="Save report..." Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
       </Grid>
 
       <!-- Footer: what the app is doing, where the history lives, and managing that data. -->
@@ -181,12 +196,8 @@
                         </Button>
                         <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Top">
                           <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch"
-                                  ToolTip.Tip="Fixed it: hide older occurrences, and flag it RECURRED if it happens again."
+                                  ToolTip.Tip="Mark it fixed as of a date, or ignore it as known and harmless."
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}"
-                                  CommandParameter="{Binding}" />
-                          <Button Classes="small" Content="Ignore" IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch" Margin="0,2,0,0"
-                                  ToolTip.Tip="Known and harmless: hide it for good. Still collected and charted, never flagged."
-                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).IgnoreCommand}"
                                   CommandParameter="{Binding}" />
                           <Button Classes="small" Content="{Binding UndoLabel}" IsVisible="{Binding CanUnresolve}" HorizontalAlignment="Stretch"
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}"
@@ -266,11 +277,33 @@
               </StackPanel>
             </Border>
 
-            <!-- Hardware tests: results of Windows Memory Diagnostic, passed or failed. -->
-            <Border Classes="card" IsVisible="{Binding HasHardwareTests}">
-              <StackPanel>
-                <TextBlock Classes="heading" Text="Hardware tests" />
-                <ItemsControl ItemsSource="{Binding HardwareTests}">
+            <!-- Crash dumps and tests: the evidence files behind crashes, and hardware test results. Only shown when there are any. -->
+            <Border Classes="card" IsVisible="{Binding HasDumpsOrTests}">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="heading" Text="Crash dumps and tests" />
+
+                <StackPanel IsVisible="{Binding HasCrashDumps}">
+                  <TextBlock Classes="columnHeader" Text="Crash dumps" Margin="0,0,0,2" />
+                  <ItemsControl ItemsSource="{Binding CrashDumps}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DumpItem">
+                        <Grid ColumnDefinitions="140,*" Margin="0,3">
+                          <SelectableTextBlock Classes="muted" Text="{Binding When}" />
+                          <StackPanel Grid.Column="1">
+                            <SelectableTextBlock Classes="mono" Text="{Binding FileName}" IsVisible="{Binding OnDisk}" />
+                            <SelectableTextBlock Classes="mono muted" Text="{Binding FileName}" IsVisible="{Binding !OnDisk}" TextDecorations="Strikethrough" />
+                            <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Classes="muted" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap"
+                             Text="Dumps are what WinDbg opens. Reading them needs administrator rights; analysis inside SystemTrace is planned." />
+                </StackPanel>
+
+                <TextBlock Classes="columnHeader" Text="Hardware tests" Margin="0,0,0,2" IsVisible="{Binding HasHardwareTests}" />
+                <ItemsControl ItemsSource="{Binding HardwareTests}" IsVisible="{Binding HasHardwareTests}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:TestItem">
                       <Grid ColumnDefinitions="140,*" Margin="0,3">
@@ -288,7 +321,7 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Classes="muted" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                <TextBlock Classes="muted" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" IsVisible="{Binding HasHardwareTests}"
                            Text="A failed test is the hardware reporting its own fault. Windows Memory Diagnostic doesn't say which module; test modules one at a time to find it." />
               </StackPanel>
             </Border>
@@ -348,12 +381,8 @@
                         <SelectableTextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
                         <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Top">
                           <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch"
-                                  ToolTip.Tip="Fixed it: hide older occurrences, and flag it RECURRED if it happens again."
+                                  ToolTip.Tip="Mark it fixed as of a date, or ignore it as known and harmless."
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}"
-                                  CommandParameter="{Binding}" />
-                          <Button Classes="small" Content="Ignore" IsVisible="{Binding CanResolve}" HorizontalAlignment="Stretch" Margin="0,2,0,0"
-                                  ToolTip.Tip="Known and harmless: hide it for good. Still collected and charted, never flagged."
-                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).IgnoreCommand}"
                                   CommandParameter="{Binding}" />
                           <Button Classes="small" Content="{Binding UndoLabel}" IsVisible="{Binding CanUnresolve}" HorizontalAlignment="Stretch"
                                   Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}"
@@ -491,17 +520,32 @@
         <StackPanel Spacing="10">
           <TextBlock Classes="heading" Text="Resolve finding" Margin="0" />
           <SelectableTextBlock Text="{Binding ResolveTarget.Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
-          <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="Occurrences up to this date are hidden by default. If it happens again afterwards, it is flagged RECURRED." />
-          <TextBlock Text="Dealt with as of (same formats as the CLI's --at)" />
-          <TextBox Text="{Binding ResolveWhen}" PlaceholderText="2026-11-08 14:30, 2026-11-08, 3d or now" />
-          <TextBlock Text="What you did (optional)" />
+          <!-- One choice, two meanings: GroupName makes the two radio buttons exclusive. -->
+          <RadioButton GroupName="ResolveKind" IsChecked="{Binding ResolveAsFixed}">
+            <StackPanel>
+              <TextBlock Text="Fixed it" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="Occurrences up to the date below are hidden. If it happens again afterwards, it is flagged RECURRED." />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton GroupName="ResolveKind" IsChecked="{Binding ResolveAsIgnore}">
+            <StackPanel>
+              <TextBlock Text="Ignore it" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="Known and harmless: hidden for good and never flagged, even if it continues. Still collected and charted." />
+            </StackPanel>
+          </RadioButton>
+          <StackPanel Spacing="4" IsVisible="{Binding ResolveAsFixed}">
+            <TextBlock Text="Dealt with as of (same formats as the CLI's --at)" />
+            <TextBox Text="{Binding ResolveWhen}" PlaceholderText="2026-11-08 14:30, 2026-11-08, 3d or now" />
+          </StackPanel>
+          <TextBlock Text="Note (optional): what you did, or why it doesn't matter" />
           <TextBox Text="{Binding ResolveNote}" PlaceholderText="e.g. Replaced the power supply" />
           <SelectableTextBlock Classes="critical" Text="{Binding ResolveError}" TextWrapping="Wrap"
                                IsVisible="{Binding ResolveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
             <Button Content="Cancel" Command="{Binding CancelResolveCommand}" />
-            <Button Content="Resolve" Classes="accent" Command="{Binding ConfirmResolveCommand}" />
+            <Button Content="{Binding ResolveConfirmLabel}" Classes="accent" Command="{Binding ConfirmResolveCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>

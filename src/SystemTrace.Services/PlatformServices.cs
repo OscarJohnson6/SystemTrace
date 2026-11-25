@@ -1,4 +1,5 @@
 using SystemTrace.Core.Interfaces;
+using SystemTrace.Core.Models;
 using SystemTrace.Linux;
 using SystemTrace.Windows;
 using SystemTrace.Windows.Configuration;
@@ -50,6 +51,10 @@ public static class PlatformServices
     /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>
         OperatingSystem.IsWindows() ? new WindowsEventLogProvider() : null;
+
+    /// <returns>Kernel crash dump files on disk; null where they can't be listed (or on Linux, for now).</returns>
+    public static IReadOnlyList<DumpFile>? ListCrashDumps() =>
+        OperatingSystem.IsWindows() ? CrashDumpFiles.List() : null;
 
     /// <summary>
     /// A warning when this process's AppData writes are redirected (it runs inside a packaged Windows app), so a

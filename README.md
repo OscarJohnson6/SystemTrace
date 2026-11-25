@@ -25,6 +25,7 @@ rather than guessed.
 >   older occurrences are hidden; if it happens again afterwards it is flagged **RECURRED**. `unresolve` undoes it.
 > - `systemtrace ignore <id>`: hide known, harmless noise for good (unlike resolve, never flagged RECURRED).
 > - Windows Memory Diagnostic results are collected; a test that found errors is a finding of its own.
+>   Crash dump files are listed and matched to their crashes, including ones Windows has deleted.
 > - `systemtrace wipe [--everything] --yes`: clear all resolutions and ignores, or delete all SystemTrace data.
 > - `systemtrace note add "Disabled XMP" [--at ...]` and `systemtrace compare <note-or-date>`: record changes and
 >   compare findings and configuration before and after them.

@@ -17,6 +17,9 @@ public sealed record WindowOption(string Label, string Since)
 /// <param name="Outcome">"Passed", "Failed", or "Stopped after finding errors".</param>
 public sealed record TestItem(string When, string Name, string Outcome, string Summary, bool FoundErrors);
 
+/// <param name="Detail">Size, and the crash it belongs to (or that it's no longer on disk).</param>
+public sealed record DumpItem(string When, string FileName, string Detail, bool OnDisk);
+
 /// <param name="Key">The finding's stable key, used when resolving it.</param>
 /// <param name="Span">"first, last" seen dates, or one date if they're the same day.</param>
 /// <param name="Status">Resolution state in words, or null for an unresolved finding.</param>

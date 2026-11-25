@@ -30,18 +30,6 @@ public sealed partial class DashboardViewModel
     [ObservableProperty]
     public partial bool IsWipeOpen { get; set; }
 
-    /// <summary>Hides a known, harmless finding for good. Unlike resolving, it is never flagged RECURRED.</summary>
-    [RelayCommand]
-    private async Task IgnoreAsync(FindingItem item)
-    {
-        var resolution = new FindingResolution(item.Key, DateTimeOffset.Now, null) { Kind = ResolutionKind.Ignored };
-        if (await TryWriteAsync(store => store.SetResolution(resolution)))
-        {
-            await RefreshCommand.ExecuteAsync(null);
-            Status = $"Ignoring [{item.ShortId}]. It's still collected and charted, but hidden and never flagged. \"Show resolved and ignored\" lists it again.";
-        }
-    }
-
     [RelayCommand]
     private void OpenWipe() => IsWipeOpen = true;
 

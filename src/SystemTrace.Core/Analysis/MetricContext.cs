@@ -38,8 +38,13 @@ public static class MetricContext
                 label = $"Busiest CPU core (of {n})";
                 break;
             case MetricNames.MemoryUsed when ramGiB is { } ram:
-                ofTotal = string.Create(CultureInfo.InvariantCulture, $" of {ram:0.0} GiB ({m.Min / 100 * ram:0.0}–{m.Max / 100 * ram:0.0} GiB in use)");
-                break;
+                // In GiB rather than repeating the percentages: short enough that the peak time isn't cut off.
+                return new MetricDescription(
+                    label,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"range ({m.Min / 100 * ram:0.0}–{m.Max / 100 * ram:0.0} GiB in use) of {ram:0.0} GiB, average {Value(m.Average, m.Display)}, peak at {m.MaxAt.LocalDateTime:HH:mm:ss}"),
+                    null);
             case MetricNames.MemoryAvailable when ramGiB is { } ram:
                 ofTotal = string.Create(CultureInfo.InvariantCulture, $" of {ram:0.0} GiB");
                 total = ram;
