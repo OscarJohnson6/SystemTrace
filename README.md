@@ -64,8 +64,9 @@ dotnet run --project src/SystemTrace.Cli -- events --since 30d
 dotnet run --project src/SystemTrace.Desktop
 ```
 
-A dashboard of findings that need attention, recent crashes, the current configuration and recurring events. It
-uses the same history database as the CLI.
+A dashboard with day/week/month timeline charts, findings that need attention (resolve or unresolve them in
+place), recent crashes, the current configuration, notes, and recurring events. All text can be selected and
+copied. It uses the same history database as the CLI; add `-- --history-db test.db` to try things on a scratch copy.
 
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 

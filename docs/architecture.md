@@ -122,7 +122,8 @@ Roughly in order of importance:
 4. **`compare` uses all history as "before"**, which can mix in periods with unrelated problems. It needs a `--before 30d` option.
 5. **Finding keys include Windows' text**, such as the PCI device string. If Windows changes that text, the finding gets a new ID.
 6. **Formatting is duplicated between front ends.** The CLI's text output and the dashboard ViewModel each format findings and configuration their own way. Shared wording (like `CrashKindText`) lives in Core; more could move there if they drift.
-7. **The GUI only has the dashboard.** Resolving findings, adding notes and comparing still need the CLI.
+7. **Comparing before and after a note is CLI-only** (`systemtrace compare`). The GUI can resolve findings and add notes.
+8. **The ViewModel has no automated tests.** Its logic was checked by driving the real window with Windows UI Automation against a scratch database; moving more of it into Core (like `Timeline`) would make it testable.
 
 ## 9. The desktop app (Avalonia)
 
@@ -140,3 +141,9 @@ How the pieces connect:
 - **Threading:** the refresh runs the blocking work (event log, WMI, SQLite) inside `Task.Run`, so the window never freezes. After the `await`, code is back on the UI thread, where it's safe to update bound properties.
 - **Theme:** colors are defined once per theme in [App.axaml](../src/SystemTrace.Desktop/App.axaml) and follow the Windows light/dark setting.
 - **Fonts:** the app uses the system font, not the bundled Inter font. Inter replaces the x in `0x1A` with a multiplication sign, and stop codes must appear exactly as Windows reports them.
+- **Copyable text:** data is shown in `SelectableTextBlock` (highlight + Ctrl+C) rather than `TextBlock`, which is display-only. Styles use `:is(TextBlock)` selectors so they apply to both.
+- **Row buttons:** inside a list, each row's `DataContext` is the row item, not the dashboard. The Resolve button reaches the dashboard's command with `$parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand` and passes the row with `CommandParameter="{Binding}"`.
+- **Resolve dialog:** a `Border` drawn over the whole window, visible while `ResolveTarget` is set. Writes to the history run on a background thread and are followed by a refresh, so the screen always shows what's stored.
+- **Dates are typed, not picked:** the "when" fields accept the CLI's `--at` formats and reuse its parser. A date picker changed its date when the mouse wheel passed over it while scrolling the page.
+- **Charts are drawn with plain controls**, not a chart library: each bar is a vertical stack of `Border`s whose heights the ViewModel computes, in a one-row `UniformGrid`. The bucketing (which day, week or month an event falls in) is [Timeline.cs](../src/SystemTrace.Core/Analysis/Timeline.cs) in Core, with tests. There are two charts because their scales differ: a few crashes a month versus hundreds of background errors a day.
+- **Scratch databases:** `SystemTrace --history-db test.db` works like the CLI option, for experimenting without touching the real history.

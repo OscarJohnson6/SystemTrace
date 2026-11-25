@@ -1,3 +1,6 @@
+using Avalonia.Media;
+using SystemTrace.Core.Models;
+
 namespace SystemTrace.Desktop.ViewModels;
 
 // Display-ready rows. The View only shows text; every formatting decision is made in C#,
@@ -6,9 +9,33 @@ namespace SystemTrace.Desktop.ViewModels;
 /// <param name="Since">The value SinceParser understands, e.g. "30d" or "all".</param>
 public sealed record WindowOption(string Label, string Since);
 
+/// <param name="Key">The finding's stable key, used when resolving it.</param>
 /// <param name="Status">Resolution state in words, or null for an unresolved finding.</param>
-public sealed record FindingItem(string ShortId, string Title, string Occurrences, string Span, string? Status, bool IsRecurred);
+public sealed record FindingItem(string Key, string ShortId, string Title, string Occurrences, string Span, string? Status, FindingState State)
+{
+    public bool IsRecurred => State == FindingState.Recurred;
+
+    public bool IsResolved => State == FindingState.Resolved;
+
+    public bool HasStatus => Status is not null;
+
+    /// <summary>Active findings can be resolved; resolved or recurred ones can be made active again.</summary>
+    public bool CanResolve => State == FindingState.Active;
+
+    public bool CanUnresolve => State != FindingState.Active;
+}
 
 public sealed record CrashItem(string When, string Kind, string? StopCode, string Notes, string Evidence);
 
 public sealed record ConfigurationLine(string Label, string Value);
+
+public sealed record NoteItem(string Id, string When, string Text);
+
+/// <summary>One colored part of a stacked bar.</summary>
+public sealed record ChartSegment(double Height, IBrush Brush);
+
+/// <param name="Label">Axis label; empty for bars between labels, so they don't overlap.</param>
+/// <param name="Segments">Top to bottom, as a vertical StackPanel draws them.</param>
+public sealed record ChartBar(string Label, IReadOnlyList<ChartSegment> Segments, string Tooltip);
+
+public sealed record LegendItem(string Name, IBrush Brush, int Count);

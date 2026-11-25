@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SystemTrace.Core.Analysis;
@@ -10,9 +11,9 @@ using SystemTrace.Storage;
 namespace SystemTrace.Desktop.ViewModels;
 
 /// <summary>
-/// The dashboard's state. It does what the CLI's "events" and "config" commands do (sync,
-/// analyze, snapshot) and exposes the results as properties the window binds to. It never
-/// touches controls, so the same logic could drive a different layout.
+/// The dashboard's state. It does what the CLI's "events", "config", "resolve" and "note" commands
+/// do and exposes the results as properties the window binds to. It never touches controls, so the
+/// same logic could drive a different layout.
 /// </summary>
 /// <remarks>
 /// [ObservableProperty] and [RelayCommand] are CommunityToolkit.Mvvm source generators: they
@@ -22,13 +23,40 @@ public sealed partial class DashboardViewModel : ObservableObject
 {
     private const int MaxRecentCrashes = 15;
     private const int MaxRecurringEvents = 12;
+    private const double ChartHeight = 110;
+
+    // Fixed stacking order and colors, so a category looks the same in every bar and every refresh.
+    // Mid-tone colors that read on both the light and the dark background.
+    private static readonly (string Name, IBrush Brush)[] IncidentCategories =
+    [
+        (CrashKindText.Describe(CrashKind.KernelCrash), Brush("#D13438")),
+        (CrashKindText.Describe(CrashKind.UnexplainedShutdown), Brush("#E8912D")),
+        (CrashKindText.Describe(CrashKind.ForcedPowerOff), Brush("#8764B8")),
+    ];
+
+    private static readonly (string Name, IBrush Brush)[] EventCategories =
+    [
+        (EventKindText.Describe(EventKind.HardwareError), Brush("#D13438")),
+        (EventKindText.Describe(EventKind.DisplayDriverRecovery), Brush("#E8912D")),
+        (EventKindText.Describe(EventKind.ApplicationCrash), Brush("#C239B3")),
+        (EventKindText.Describe(EventKind.ServiceFailure), Brush("#0099BC")),
+        (EventKindText.Describe(EventKind.UpdateFailure), Brush("#4F6BED")),
+        (EventKindText.Describe(EventKind.TracingSessionFailure), Brush("#7A7574")),
+    ];
+
+    private readonly string _historyPath;
 
     // Set after construction, so choosing the initial window doesn't start a refresh by itself.
     private readonly bool _initialized;
 
-    public DashboardViewModel()
+    // The last loaded data, so toggling "Show resolved" re-renders without re-reading the logs.
+    private EventOverview? _overview;
+
+    public DashboardViewModel(string historyPath)
     {
+        _historyPath = historyPath;
         SelectedWindow = WindowOptions[1];
+        ResetNoteForm();
         _initialized = true;
     }
 
@@ -42,6 +70,9 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     [ObservableProperty]
     public partial WindowOption SelectedWindow { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowResolved { get; set; }
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -58,7 +89,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasCrashes { get; set; }
 
-    /// <summary>Recurred findings first, then unresolved crash findings.</summary>
+    /// <summary>Recurred findings first, then unresolved crash findings (and resolved ones when shown).</summary>
     public ObservableCollection<FindingItem> Attention { get; } = [];
 
     public ObservableCollection<CrashItem> RecentCrashes { get; } = [];
@@ -67,12 +98,72 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     public ObservableCollection<ConfigurationLine> Configuration { get; } = [];
 
+    public ObservableCollection<NoteItem> Notes { get; } = [];
+
+    // ---- Charts ----
+
+    [ObservableProperty]
+    public partial string IncidentChartTitle { get; set; } = "Crashes and unexpected shutdowns";
+
+    [ObservableProperty]
+    public partial string EventChartTitle { get; set; } = "Other recorded errors";
+
+    public ObservableCollection<ChartBar> IncidentBars { get; } = [];
+
+    public ObservableCollection<LegendItem> IncidentLegend { get; } = [];
+
+    public ObservableCollection<ChartBar> EventBars { get; } = [];
+
+    public ObservableCollection<LegendItem> EventLegend { get; } = [];
+
+    // ---- Resolve dialog ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsResolveOpen))]
+    public partial FindingItem? ResolveTarget { get; set; }
+
+    public bool IsResolveOpen => ResolveTarget is not null;
+
+    /// <summary>
+    /// When it was dealt with, typed like the CLI's --at: "2026-11-08", "2026-11-08 14:30", "3d" or "now".
+    /// A text field rather than a date picker: the picker changed its date when the mouse wheel
+    /// passed over it while scrolling the page, which would silently record the wrong date.
+    /// </summary>
+    [ObservableProperty]
+    public partial string ResolveWhen { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ResolveNote { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string? ResolveError { get; set; }
+
+    // ---- Note form ----
+
+    /// <summary>When the change happened, in the same formats as <see cref="ResolveWhen"/>.</summary>
+    [ObservableProperty]
+    public partial string NoteWhen { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string NoteText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string? NoteError { get; set; }
+
     // Called by the generated SelectedWindow setter whenever the user picks a different window.
     partial void OnSelectedWindowChanged(WindowOption value)
     {
         if (_initialized && RefreshCommand.CanExecute(null))
         {
             _ = RefreshCommand.ExecuteAsync(null);
+        }
+    }
+
+    partial void OnShowResolvedChanged(bool value)
+    {
+        if (_overview is not null)
+        {
+            ShowOverview(_overview);
         }
     }
 
@@ -87,18 +178,20 @@ public sealed partial class DashboardViewModel : ObservableObject
 
             // All of this blocks (event log, WMI, SQLite), so it runs on a background thread. After the
             // await, execution continues on the UI thread, where it is safe to update bound properties.
-            var (overview, snapshot, databasePath) = await Task.Run(
+            var (overview, snapshot, notes) = await Task.Run(
                 async () =>
                 {
-                    using var store = HistoryStore.Open(HistoryStore.DefaultPath);
+                    using var store = HistoryStore.Open(_historyPath);
                     var overview = await EventOverviewLoader.LoadAsync(store, since, cancellationToken);
                     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
-                    return (overview, snapshot, store.DatabasePath);
+                    return (overview, snapshot, store.GetNotes());
                 },
                 cancellationToken);
 
             ShowConfiguration(snapshot);
+            Replace(Notes, notes.OrderByDescending(n => n.At).Select(n => new NoteItem($"#{n.Id}", Format(n.At), n.Text)));
+            _overview = overview;
             if (overview is null)
             {
                 Summary = "Event collection is not implemented on this platform yet.";
@@ -107,7 +200,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             }
 
             ShowOverview(overview);
-            Status = $"Updated {Format(DateTimeOffset.Now)}. History: {databasePath}";
+            Status = $"Updated {Format(DateTimeOffset.Now)}. History: {_historyPath}";
         }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)
@@ -121,6 +214,124 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
+    // ---- Resolving ----
+
+    [RelayCommand]
+    private void BeginResolve(FindingItem item)
+    {
+        ResolveTarget = item;
+        ResolveWhen = NowText();
+        ResolveNote = string.Empty;
+        ResolveError = null;
+    }
+
+    [RelayCommand]
+    private void CancelResolve() => ResolveTarget = null;
+
+    [RelayCommand]
+    private async Task ConfirmResolveAsync()
+    {
+        if (ResolveTarget is not { } target)
+        {
+            return;
+        }
+
+        if (!SinceParser.TryParsePointInTime(ResolveWhen, DateTimeOffset.Now, out var at))
+        {
+            ResolveError = WhenFormatHelp;
+            return;
+        }
+
+        var note = string.IsNullOrWhiteSpace(ResolveNote) ? null : ResolveNote.Trim();
+        if (!await TryWriteAsync(store => store.SetResolution(new FindingResolution(target.Key, at, note))))
+        {
+            return;
+        }
+
+        ResolveTarget = null;
+        await RefreshCommand.ExecuteAsync(null);
+
+        // Say immediately whether it has already happened again since the chosen date.
+        var updated = _overview?.Findings.FirstOrDefault(f => f.Key == target.Key);
+        Status = updated?.State == FindingState.Recurred
+            ? $"Resolved [{target.ShortId}], but it has occurred {updated.CountSinceResolved} time(s) since {Format(at)}, so it is flagged RECURRED."
+            : $"Resolved [{target.ShortId}] as of {Format(at)}. Older occurrences are hidden; if it happens again it will be flagged RECURRED.";
+    }
+
+    [RelayCommand]
+    private async Task UnresolveAsync(FindingItem item)
+    {
+        if (await TryWriteAsync(store => store.RemoveResolution(item.Key)))
+        {
+            await RefreshCommand.ExecuteAsync(null);
+            Status = $"[{item.ShortId}] is active again.";
+        }
+    }
+
+    // ---- Notes ----
+
+    [RelayCommand]
+    private async Task AddNoteAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NoteText))
+        {
+            NoteError = "Describe what changed, e.g. \"Disabled XMP, RAM now 2133\".";
+            return;
+        }
+
+        if (!SinceParser.TryParsePointInTime(NoteWhen, DateTimeOffset.Now, out var at))
+        {
+            NoteError = WhenFormatHelp;
+            return;
+        }
+
+        var text = NoteText.Trim();
+        UserNote? saved = null;
+        if (await TryWriteAsync(store => saved = store.AddNote(at, text)))
+        {
+            ResetNoteForm();
+            await RefreshCommand.ExecuteAsync(null);
+            Status = $"Saved note #{saved!.Id}. Compare before and after it with: systemtrace compare {saved.Id}";
+        }
+    }
+
+    private void ResetNoteForm()
+    {
+        NoteWhen = NowText();
+        NoteText = string.Empty;
+        NoteError = null;
+    }
+
+    // Writes are quick, but SQLite is still I/O: keep it off the UI thread like everything else.
+    private async Task<bool> TryWriteAsync(Action<HistoryStore> write)
+    {
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var store = HistoryStore.Open(_historyPath);
+                write(store);
+            });
+            return true;
+        }
+#pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Status = $"Could not save: {ex.Message}";
+            return false;
+        }
+    }
+
+    private const string WhenFormatHelp =
+        "Use a date like 2026-11-08, a date and time like 2026-11-08 14:30, 3d for three days ago, or now.";
+
+    // Prefilled in the exact format the parser reads back, so an untouched field always works.
+    private static string NowText() =>
+        DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    // ---- Presentation ----
+
     private void ShowOverview(EventOverview overview)
     {
         var crashes = overview.Analysis.Crashes;
@@ -131,16 +342,21 @@ public sealed partial class DashboardViewModel : ObservableObject
             + (unread.Count == 0 ? string.Empty : $" Could not read: {string.Join(", ", unread)}.");
 
         var findings = overview.Findings;
+        bool Visible(Finding f) => ShowResolved || f.State != FindingState.Resolved;
+
         Replace(Attention, findings
             .Where(f => f.State == FindingState.Recurred)
-            .Concat(findings.Where(f => f.Key.StartsWith("crash:", StringComparison.Ordinal) && f.State == FindingState.Active).OrderByDescending(f => f.Count))
+            .Concat(findings
+                .Where(f => f.Key.StartsWith("crash:", StringComparison.Ordinal) && f.State != FindingState.Recurred && Visible(f))
+                .OrderBy(f => f.State)
+                .ThenByDescending(f => f.Count))
             .Select(ToItem));
         HasAttention = Attention.Count > 0;
 
-        // Incidents covered by a resolution are hidden, as in the CLI.
+        // Incidents covered by a resolution are hidden unless resolved findings are shown, as in the CLI.
         var byKey = findings.ToDictionary(f => f.Key, StringComparer.Ordinal);
         Replace(RecentCrashes, crashes
-            .Where(c => byKey.GetValueOrDefault(FindingReview.KeyFor(c))?.Resolution is not { } r || c.DetectedAt > r.ResolvedAt)
+            .Where(c => ShowResolved || byKey.GetValueOrDefault(FindingReview.KeyFor(c))?.Resolution is not { } r || c.DetectedAt > r.ResolvedAt)
             .OrderByDescending(c => c.DetectedAt)
             .Take(MaxRecentCrashes)
             .Select(c => new CrashItem(
@@ -152,10 +368,80 @@ public sealed partial class DashboardViewModel : ObservableObject
         HasCrashes = RecentCrashes.Count > 0;
 
         Replace(RecurringEvents, findings
-            .Where(f => f.Key.StartsWith("event:", StringComparison.Ordinal) && f.State == FindingState.Active)
-            .OrderByDescending(f => f.Count)
+            .Where(f => f.Key.StartsWith("event:", StringComparison.Ordinal) && f.State != FindingState.Recurred && Visible(f))
+            .OrderBy(f => f.State)
+            .ThenByDescending(f => f.Count)
             .Take(MaxRecurringEvents)
             .Select(ToItem));
+
+        ShowCharts(overview);
+    }
+
+    // Two charts because the scales differ wildly: a few crashes a month versus dozens of background errors a day.
+    private void ShowCharts(EventOverview overview)
+    {
+        var now = DateTimeOffset.Now;
+        var from = overview.Since ?? (overview.Events.Count > 0 ? overview.Events.Min(e => e.Timestamp) : now);
+        var granularity = Timeline.ChooseGranularity(now - from);
+        var per = granularity switch
+        {
+            TimelineGranularity.Week => "week",
+            TimelineGranularity.Month => "month",
+            _ => "day",
+        };
+
+        var incidents = Timeline.Build(
+            overview.Analysis.Crashes.Select(c => (c.DetectedAt, CrashKindText.Describe(c.Kind))), from, now, granularity);
+        var peak = FillChart(IncidentBars, IncidentLegend, incidents, IncidentCategories, granularity);
+        IncidentChartTitle = $"Crashes and unexpected shutdowns per {per} (peak {peak})";
+
+        var events = Timeline.Build(
+            overview.Events.Where(e => EventAnalyzer.RecurringKinds.Contains(e.Kind)).Select(e => (e.Timestamp, EventKindText.Describe(e.Kind))),
+            from,
+            now,
+            granularity);
+        peak = FillChart(EventBars, EventLegend, events, EventCategories, granularity);
+        EventChartTitle = $"Other recorded errors per {per} (peak {peak})";
+    }
+
+    /// <returns>The tallest bar's total, which the chart's height is scaled to.</returns>
+    private static int FillChart(
+        ObservableCollection<ChartBar> bars,
+        ObservableCollection<LegendItem> legend,
+        IReadOnlyList<TimelineBucket> buckets,
+        (string Name, IBrush Brush)[] categories,
+        TimelineGranularity granularity)
+    {
+        var peak = Math.Max(1, buckets.Count == 0 ? 0 : buckets.Max(b => b.Total));
+
+        // Label roughly ten bars so the labels never overlap, however many bars there are.
+        var labelEvery = Math.Max(1, (int)Math.Ceiling(buckets.Count / 10.0));
+        var labelFormat = granularity == TimelineGranularity.Month ? "yyyy-MM" : "MM-dd";
+
+        Replace(bars, buckets.Select((bucket, index) =>
+        {
+            var present = categories.Where(c => bucket.Counts.GetValueOrDefault(c.Name) > 0).ToList();
+            var segments = present
+                .Select(c => new ChartSegment(bucket.Counts[c.Name] / (double)peak * ChartHeight, c.Brush))
+                .Reverse()
+                .ToList();
+
+            var range = granularity == TimelineGranularity.Day
+                ? $"{bucket.Start:yyyy-MM-dd}"
+                : $"{bucket.Start:yyyy-MM-dd} to {bucket.End.AddDays(-1):yyyy-MM-dd}";
+            var tooltip = bucket.Total == 0
+                ? $"{range}: none"
+                : $"{range}: {bucket.Total}" + string.Concat(present.Select(c => $"{Environment.NewLine}  {c.Name}: {bucket.Counts[c.Name]}"));
+
+            var label = index % labelEvery == 0 ? bucket.Start.ToString(labelFormat, CultureInfo.InvariantCulture) : string.Empty;
+            return new ChartBar(label, segments, tooltip);
+        }));
+
+        Replace(legend, categories
+            .Select(c => new LegendItem(c.Name, c.Brush, buckets.Sum(b => b.Counts.GetValueOrDefault(c.Name))))
+            .Where(l => l.Count > 0));
+
+        return buckets.Count == 0 ? 0 : buckets.Max(b => b.Total);
     }
 
     private void ShowConfiguration(ConfigurationSnapshot snapshot)
@@ -201,9 +487,10 @@ public sealed partial class DashboardViewModel : ObservableObject
             ? null
             : finding.State == FindingState.Recurred
                 ? $"RECURRED: {finding.CountSinceResolved} time(s) since resolved on {resolution.ResolvedAt:yyyy-MM-dd}" + (resolution.Note is null ? string.Empty : $" ({resolution.Note})")
-                : $"Resolved {resolution.ResolvedAt:yyyy-MM-dd}";
+                : $"Resolved on {resolution.ResolvedAt:yyyy-MM-dd}" + (resolution.Note is null ? string.Empty : $" ({resolution.Note})");
 
         return new FindingItem(
+            finding.Key,
             finding.ShortId,
             finding.Title.Replace("Microsoft-Windows-", string.Empty, StringComparison.Ordinal),
             string.Create(CultureInfo.InvariantCulture, $"{finding.Count}x"),
@@ -211,7 +498,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                 ? $"{finding.FirstSeen.LocalDateTime:yyyy-MM-dd}"
                 : $"{finding.FirstSeen.LocalDateTime:yyyy-MM-dd} .. {finding.LastSeen.LocalDateTime:yyyy-MM-dd}",
             status,
-            finding.State == FindingState.Recurred);
+            finding.State);
     }
 
     // Replacing contents (rather than the collection) keeps the bindings attached to the same object.
@@ -223,6 +510,8 @@ public sealed partial class DashboardViewModel : ObservableObject
             collection.Add(item);
         }
     }
+
+    private static SolidColorBrush Brush(string hex) => new(Color.Parse(hex));
 
     private static string Format(DateTimeOffset time) =>
         time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);

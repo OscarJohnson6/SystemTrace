@@ -4,129 +4,316 @@
         x:Class="SystemTrace.Desktop.Views.MainWindow"
         x:DataType="vm:DashboardViewModel"
         Title="SystemTrace"
-        Width="1280" Height="820" MinWidth="900" MinHeight="560"
+        Width="1320" Height="880" MinWidth="980" MinHeight="600"
         Background="{DynamicResource PageBrush}">
   <!--
     x:DataType tells the compiler which ViewModel this window binds to, so every {Binding Name}
     below is checked at build time. "{Binding !IsBusy}" negates a bool.
+
+    Data is shown in SelectableTextBlock (highlight + Ctrl+C) rather than TextBlock, which is
+    display-only. Headings and labels stay TextBlock.
+
+    Rows inside a list have the row item as their DataContext. To reach the dashboard's commands
+    from a row, bindings walk up to the list and cast its DataContext:
+    $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand
   -->
 
-  <DockPanel Margin="20">
+  <Grid>
+    <DockPanel Margin="20">
 
-    <!-- Header: title, summary, time window and refresh. -->
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,16">
-      <StackPanel>
-        <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
-        <TextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
-      </StackPanel>
-      <ComboBox Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center" MinWidth="150"
-                ItemsSource="{Binding WindowOptions}"
-                SelectedItem="{Binding SelectedWindow}"
-                IsEnabled="{Binding !IsBusy}">
-        <ComboBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:WindowOption">
-            <TextBlock Text="{Binding Label}" />
-          </DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
-      <Button Grid.Column="2" VerticalAlignment="Center" Content="Refresh" Command="{Binding RefreshCommand}" />
-    </Grid>
-
-    <!-- Footer: what the app is doing, and where the history lives. -->
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="10" Margin="0,12,0,0">
-      <ProgressBar IsIndeterminate="True" Width="120" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" />
-      <TextBlock Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" />
-    </StackPanel>
-
-    <ScrollViewer>
-      <Grid ColumnDefinitions="3*,16,2*">
-
-        <!-- Left column: what needs attention, then recent crashes. -->
-        <StackPanel Grid.Column="0" Spacing="16">
-          <Border Classes="card">
-            <StackPanel>
-              <TextBlock Classes="heading" Text="Needs attention" />
-              <TextBlock Classes="muted" Text="Nothing recurring or unresolved in this period." IsVisible="{Binding !HasAttention}" />
-              <ItemsControl ItemsSource="{Binding Attention}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:FindingItem">
-                    <Grid ColumnDefinitions="70,*,60,Auto" Margin="0,4">
-                      <TextBlock Classes="mono muted" Text="{Binding ShortId}" VerticalAlignment="Top" />
-                      <StackPanel Grid.Column="1">
-                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
-                        <TextBlock Classes="critical" Text="{Binding Status}" TextWrapping="Wrap"
-                                   IsVisible="{Binding IsRecurred}" />
-                      </StackPanel>
-                      <TextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
-                      <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Span}" Margin="16,0,0,0" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-
-          <Border Classes="card">
-            <StackPanel>
-              <TextBlock Classes="heading" Text="Recent crashes and unexpected shutdowns" />
-              <TextBlock Classes="muted" Text="None in this period." IsVisible="{Binding !HasCrashes}" />
-              <ItemsControl ItemsSource="{Binding RecentCrashes}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CrashItem">
-                    <StackPanel Margin="0,6">
-                      <StackPanel Orientation="Horizontal" Spacing="12">
-                        <TextBlock Classes="mono" Text="{Binding When}" />
-                        <TextBlock FontWeight="SemiBold" Text="{Binding Kind}" />
-                      </StackPanel>
-                      <TextBlock Classes="mono" Text="{Binding StopCode}" TextWrapping="Wrap" IsVisible="{Binding StopCode, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                      <TextBlock Text="{Binding Notes}" TextWrapping="Wrap" IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                      <TextBlock Classes="muted" Text="{Binding Evidence}" TextWrapping="Wrap" FontSize="12" />
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock Classes="muted" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
-                         Text="Times are when Windows recorded each incident after restarting; the failure itself happened shortly before." />
-            </StackPanel>
-          </Border>
+      <!-- Header: title, summary, filters and refresh. -->
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,0,0,16">
+        <StackPanel>
+          <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
+          <SelectableTextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
         </StackPanel>
-
-        <!-- Right column: current configuration, then recurring events. -->
-        <StackPanel Grid.Column="2" Spacing="16">
-          <Border Classes="card">
-            <StackPanel>
-              <TextBlock Classes="heading" Text="Configuration" />
-              <ItemsControl ItemsSource="{Binding Configuration}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ConfigurationLine">
-                    <Grid ColumnDefinitions="170,*" Margin="0,2">
-                      <TextBlock Classes="muted" Text="{Binding Label}" />
-                      <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-
-          <Border Classes="card">
-            <StackPanel>
-              <TextBlock Classes="heading" Text="Recurring events" />
-              <ItemsControl ItemsSource="{Binding RecurringEvents}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:FindingItem">
-                    <Grid ColumnDefinitions="64,*,56" Margin="0,3">
-                      <TextBlock Classes="mono muted" Text="{Binding ShortId}" />
-                      <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
-                      <TextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-        </StackPanel>
+        <CheckBox Grid.Column="1" Content="Show resolved" Margin="0,0,16,0" VerticalAlignment="Center"
+                  IsChecked="{Binding ShowResolved}" />
+        <ComboBox Grid.Column="2" Margin="0,0,8,0" VerticalAlignment="Center" MinWidth="150"
+                  ItemsSource="{Binding WindowOptions}"
+                  SelectedItem="{Binding SelectedWindow}"
+                  IsEnabled="{Binding !IsBusy}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:WindowOption">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Grid.Column="3" VerticalAlignment="Center" Content="Refresh" Command="{Binding RefreshCommand}" />
       </Grid>
-    </ScrollViewer>
-  </DockPanel>
+
+      <!-- Footer: what the app is doing, and where the history lives. -->
+      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="10" Margin="0,12,0,0">
+        <ProgressBar IsIndeterminate="True" Width="120" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" />
+        <SelectableTextBlock Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <ScrollViewer>
+        <Grid ColumnDefinitions="3*,16,2*">
+
+          <!-- ===== Left column ===== -->
+          <StackPanel Grid.Column="0" Spacing="16">
+
+            <!-- Timeline charts. Each bar is a vertical stack of colored segments sized by the ViewModel. -->
+            <Border Classes="card">
+              <StackPanel Spacing="18">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="heading" Text="{Binding IncidentChartTitle}" />
+                  <ItemsControl ItemsSource="{Binding IncidentBars}" Height="140">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Rows="1" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ChartBar">
+                        <DockPanel Margin="1,0" Background="Transparent" ToolTip.Tip="{Binding Tooltip}">
+                          <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="10" Text="{Binding Label}"
+                                     HorizontalAlignment="Left" Margin="0,4,0,0" ClipToBounds="False" />
+                          <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Bottom">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:ChartSegment">
+                                <Border Height="{Binding Height}" Background="{Binding Brush}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </DockPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding IncidentLegend}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LegendItem">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
+                          <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
+                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Name}" />
+                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Count}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="heading" Text="{Binding EventChartTitle}" />
+                  <ItemsControl ItemsSource="{Binding EventBars}" Height="140">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Rows="1" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ChartBar">
+                        <DockPanel Margin="1,0" Background="Transparent" ToolTip.Tip="{Binding Tooltip}">
+                          <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="10" Text="{Binding Label}"
+                                     HorizontalAlignment="Left" Margin="0,4,0,0" ClipToBounds="False" />
+                          <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Bottom">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:ChartSegment">
+                                <Border Height="{Binding Height}" Background="{Binding Brush}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </DockPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ItemsControl ItemsSource="{Binding EventLegend}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LegendItem">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
+                          <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
+                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Name}" />
+                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Count}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <TextBlock Classes="muted" FontSize="12" Text="Hover over a bar for its counts." />
+              </StackPanel>
+            </Border>
+
+            <!-- Needs attention: a table with headers, one row per finding. -->
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Needs attention" />
+                <TextBlock Classes="muted" Text="Nothing recurring or unresolved in this period." IsVisible="{Binding !HasAttention}" />
+                <Grid ColumnDefinitions="70,*,90,190,100" Margin="0,0,0,4" IsVisible="{Binding HasAttention}">
+                  <TextBlock Classes="columnHeader" Text="ID" />
+                  <TextBlock Grid.Column="1" Classes="columnHeader" Text="Description" />
+                  <TextBlock Grid.Column="2" Classes="columnHeader" Text="Occurrences" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Column="3" Classes="columnHeader" Text="First .. last seen" Margin="16,0,0,0" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Attention}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FindingItem">
+                      <Grid ColumnDefinitions="70,*,90,190,100" Margin="0,4">
+                        <SelectableTextBlock Classes="mono muted" Text="{Binding ShortId}" />
+                        <StackPanel Grid.Column="1">
+                          <SelectableTextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                          <SelectableTextBlock Classes="critical" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsRecurred}" />
+                          <SelectableTextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding IsResolved}" />
+                        </StackPanel>
+                        <SelectableTextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
+                        <SelectableTextBlock Grid.Column="3" Classes="muted" Text="{Binding Span}" Margin="16,0,0,0" />
+                        <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Top">
+                          <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}"
+                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Classes="small" Content="Unresolve" IsVisible="{Binding CanUnresolve}"
+                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}"
+                                  CommandParameter="{Binding}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Recent crashes and unexpected shutdowns" />
+                <TextBlock Classes="muted" Text="None in this period." IsVisible="{Binding !HasCrashes}" />
+                <ItemsControl ItemsSource="{Binding RecentCrashes}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:CrashItem">
+                      <StackPanel Margin="0,6">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                          <SelectableTextBlock Classes="mono" Text="{Binding When}" />
+                          <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Kind}" />
+                        </StackPanel>
+                        <SelectableTextBlock Classes="mono" Text="{Binding StopCode}" TextWrapping="Wrap"
+                                             IsVisible="{Binding StopCode, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <SelectableTextBlock Text="{Binding Notes}" TextWrapping="Wrap"
+                                             IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <SelectableTextBlock Classes="muted" Text="{Binding Evidence}" TextWrapping="Wrap" FontSize="12" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="muted" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Text="Times are when Windows recorded each incident after restarting; the failure itself happened shortly before." />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- ===== Right column ===== -->
+          <StackPanel Grid.Column="2" Spacing="16">
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Configuration" />
+                <ItemsControl ItemsSource="{Binding Configuration}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ConfigurationLine">
+                      <Grid ColumnDefinitions="170,*" Margin="0,2">
+                        <TextBlock Classes="muted" Text="{Binding Label}" />
+                        <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <!-- Notes: record changes (BIOS settings, hardware, drivers) to compare stability around them. -->
+            <Border Classes="card">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Notes" Margin="0" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Record changes you make, such as BIOS settings, new hardware or driver updates, with when they happened." />
+                <TextBox Text="{Binding NoteWhen}" PlaceholderText="When: 2026-11-08 14:30, 2026-11-08, 3d or now" />
+                <Grid ColumnDefinitions="*,8,Auto">
+                  <TextBox Text="{Binding NoteText}" PlaceholderText="What changed, e.g. Disabled XMP, RAM now 2133" />
+                  <Button Grid.Column="2" Content="Add note" Command="{Binding AddNoteCommand}" />
+                </Grid>
+                <SelectableTextBlock Classes="critical" Text="{Binding NoteError}" TextWrapping="Wrap"
+                                     IsVisible="{Binding NoteError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <ItemsControl ItemsSource="{Binding Notes}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NoteItem">
+                      <Grid ColumnDefinitions="40,130,*" Margin="0,3">
+                        <SelectableTextBlock Classes="mono muted" Text="{Binding Id}" />
+                        <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding When}" />
+                        <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <!-- Recurring events: a table with ID, Description and Occurrences headers. -->
+            <Border Classes="card">
+              <StackPanel>
+                <TextBlock Classes="heading" Text="Recurring events" />
+                <Grid ColumnDefinitions="64,*,90,96" Margin="0,0,0,4">
+                  <TextBlock Classes="columnHeader" Text="ID" />
+                  <TextBlock Grid.Column="1" Classes="columnHeader" Text="Description" />
+                  <TextBlock Grid.Column="2" Classes="columnHeader" Text="Occurrences" HorizontalAlignment="Right" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding RecurringEvents}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FindingItem">
+                      <Grid ColumnDefinitions="64,*,90,96" Margin="0,3">
+                        <SelectableTextBlock Classes="mono muted" Text="{Binding ShortId}" />
+                        <!-- One line per event, cut with "..." when long; hover shows the full text, and selecting copies all of it. -->
+                        <StackPanel Grid.Column="1" ToolTip.Tip="{Binding Title}">
+                          <SelectableTextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                          <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Status}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasStatus}" />
+                        </StackPanel>
+                        <SelectableTextBlock Grid.Column="2" Text="{Binding Occurrences}" HorizontalAlignment="Right" />
+                        <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Top">
+                          <Button Classes="small" Content="Resolve..." IsVisible="{Binding CanResolve}"
+                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Classes="small" Content="Unresolve" IsVisible="{Binding CanUnresolve}"
+                                  Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}"
+                                  CommandParameter="{Binding}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+    </DockPanel>
+
+    <!-- Resolve dialog: drawn over everything, with a dimmed backdrop, while a finding is being resolved. -->
+    <Border Background="#80000000" IsVisible="{Binding IsResolveOpen}">
+      <Border Classes="card" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="heading" Text="Resolve finding" Margin="0" />
+          <SelectableTextBlock Text="{Binding ResolveTarget.Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Occurrences up to this date are hidden by default. If it happens again afterwards, it is flagged RECURRED." />
+          <TextBlock Text="Dealt with as of (same formats as the CLI's --at)" />
+          <TextBox Text="{Binding ResolveWhen}" PlaceholderText="2026-11-08 14:30, 2026-11-08, 3d or now" />
+          <TextBlock Text="What you did (optional)" />
+          <TextBox Text="{Binding ResolveNote}" PlaceholderText="e.g. Replaced the power supply" />
+          <SelectableTextBlock Classes="critical" Text="{Binding ResolveError}" TextWrapping="Wrap"
+                               IsVisible="{Binding ResolveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Cancel" Command="{Binding CancelResolveCommand}" />
+            <Button Content="Resolve" Classes="accent" Command="{Binding ConfirmResolveCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
 </Window>

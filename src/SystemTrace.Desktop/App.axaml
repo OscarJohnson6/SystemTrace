@@ -38,23 +38,36 @@
       <Setter Property="Padding" Value="16" />
     </Style>
 
+    <!-- Column headers above a table's rows. -->
+    <Style Selector="TextBlock.columnHeader">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+
+    <Style Selector="Button.small">
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
     <Style Selector="TextBlock.heading">
       <Setter Property="FontSize" Value="16" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
 
-    <Style Selector="TextBlock.muted">
+    <Style Selector=":is(TextBlock).muted">
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
     </Style>
 
-    <Style Selector="TextBlock.critical">
+    <Style Selector=":is(TextBlock).critical">
       <Setter Property="Foreground" Value="{DynamicResource CriticalBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
+    <!-- ":is(TextBlock)" also matches SelectableTextBlock, which derives from TextBlock. -->
     <!-- Hex values and IDs read best in a fixed-width font, exactly as Windows reports them. -->
-    <Style Selector="TextBlock.mono">
+    <Style Selector=":is(TextBlock).mono">
       <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
     </Style>
   </Application.Styles>
