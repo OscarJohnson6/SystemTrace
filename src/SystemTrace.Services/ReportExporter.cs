@@ -57,6 +57,18 @@ public static class ReportExporter
         var report = ReportBuilder.Build(
             configuration, collection, overview.Analysis, overview.Findings, store.GetNotes(), ToolVersion(), generatedAt, redact);
 
+        // Dump analyses for this window: dumps a crash in the window names, or files written within it.
+        var dumpNames = overview.Analysis.Crashes
+            .Select(c => c.DumpPath?.Split('\\', '/')[^1])
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        report = report with
+        {
+            CrashDumps = store.GetDumpAnalyses()
+                .Where(a => dumpNames.Contains(a.FileName) || ((since is null || a.Modified >= since) && (until is null || a.Modified <= until)))
+                .ToList(),
+        };
+
         var json = Serialize(report);
         if (redact)
         {
@@ -74,7 +86,7 @@ public static class ReportExporter
             overview.Findings.Count(f => f.State == FindingState.Recurred));
     }
 
-    private static IEnumerable<string?> IdentifyingNames() =>
+    internal static IEnumerable<string?> IdentifyingNames() =>
     [
         Environment.MachineName,
         Environment.UserName,
@@ -82,7 +94,7 @@ public static class ReportExporter
         Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
     ];
 
-    private static string ToolVersion() =>
+    internal static string ToolVersion() =>
         typeof(ReportExporter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? "unknown";
 }

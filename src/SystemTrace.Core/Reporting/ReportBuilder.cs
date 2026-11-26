@@ -28,6 +28,7 @@ public static class ReportBuilder
         [nameof(FindingState.Active)] = "A finding the user has not marked as dealt with.",
         [nameof(FindingState.Resolved)] = "The user marked this finding as dealt with as of resolution.resolvedAt, and it has not occurred since.",
         [nameof(FindingState.Recurred)] = "The user marked this finding as dealt with, but it has occurred again since (countSinceResolved). The resolution did not stop it.",
+        ["crashDumps"] = "Crash dump files analyzed by SystemTrace. 'header' is what Windows wrote into the dump at the crash (stop code, crash time, build, loaded drivers). 'debugger' is the Windows debugger's !analyze interpretation: where the crash surfaced, which is often but not always the cause; a blamed kernel (nt) usually means a driver or faulty hardware corrupted something first.",
         ["userNotes"] = "Changes and observations the user recorded, such as hardware or BIOS changes, with when they happened.",
         ["memoryModules.configuredVoltageMillivolts"] = "As reported by the firmware. Some boards report the module default (1200 mV for DDR4) even when an XMP profile applies a higher voltage.",
         ["memoryModules.smbiosSpeedMts"] = "The firmware's SMBIOS speed field. Nominally the module's maximum, but some boards report the current speed instead, so do not treat it as a rating; configuredSpeedMts is the running speed.",

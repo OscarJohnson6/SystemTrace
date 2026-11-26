@@ -18,7 +18,21 @@ public sealed record WindowOption(string Label, string Since)
 public sealed record TestItem(string When, string Name, string Outcome, string Summary, bool FoundErrors);
 
 /// <param name="Detail">Size, and the crash it belongs to (or that it's no longer on disk).</param>
-public sealed record DumpItem(string When, string FileName, string Detail, bool OnDisk);
+/// <param name="Header">What the dump's own header says (stop code, build, crash time); null if not analyzed.</param>
+/// <param name="Debugger">What the debugger blames, in a line or two; null if it hasn't run.</param>
+/// <param name="Warning">A caution about the analysis, e.g. that the kernel itself is blamed or symbols were missing.</param>
+/// <param name="Stack">The crashing thread's call stack, innermost first; empty if unknown.</param>
+public sealed record DumpItem(
+    string When, string FileName, string Detail, bool OnDisk, string? Header, string? Debugger, string? Warning, IReadOnlyList<string> Stack)
+{
+    public bool HasHeader => Header is not null;
+
+    public bool HasDebugger => Debugger is not null;
+
+    public bool HasWarning => Warning is not null;
+
+    public bool HasStack => Stack.Count > 0;
+}
 
 /// <param name="Key">The finding's stable key, used when resolving it.</param>
 /// <param name="Span">"first, last" seen dates, or one date if they're the same day.</param>

@@ -210,6 +210,36 @@ public sealed class HistoryStoreTests : IDisposable
         Assert.True(File.Exists(Path.Combine(folder, "other.txt")));
     }
 
+    [Fact]
+    public void DumpAnalysisRoundTripsAndReanalysisReplacesIt()
+    {
+        var header = new DumpHeaderInfo(15, 26300, "x64", 20, new BugCheck(0x7E, 0xFFFFFFFFC0000005, 0xFFFFF8063D6A9B29, 0, 0), 4, Time, ["ntoskrnl.exe", "nvlddmkm.sys"]);
+        var first = new DumpAnalysis("112426-11703-01.dmp", @"C:\WINDOWS\Minidump\112426-11703-01.dmp", 5924570, Time, Time.AddDays(1))
+        {
+            Header = header,
+            DebuggerError = "No Windows debugger is available.",
+        };
+        var second = first with
+        {
+            AnalyzedAt = Time.AddDays(2),
+            DebuggerError = null,
+            Debugger = new DebuggerFindings("nvlddmkm", "nvlddmkm.sys", null, "nvlddmkm+1a2b3c", "System", "AV_nvlddmkm!unknown_function", ["nt!KeBugCheckEx"], false),
+            DebuggerVersion = "1.2611.4001.0",
+        };
+
+        using var store = HistoryStore.Open(DatabasePath);
+        store.SaveDumpAnalysis(first, null);
+        store.SaveDumpAnalysis(second, "full debugger output");
+
+        var loaded = Assert.Single(store.GetDumpAnalyses());
+        Assert.Equal(header.BugCheck, loaded.Header!.BugCheck);
+        Assert.Equal(header.LoadedDrivers, loaded.Header.LoadedDrivers);
+        Assert.Equal("nvlddmkm.sys", loaded.Debugger!.ImageName);
+        Assert.Equal(["nt!KeBugCheckEx"], loaded.Debugger.Stack);
+        Assert.Null(loaded.DebuggerError);
+        Assert.Equal("full debugger output", store.GetDebuggerOutput("112426-11703-01.dmp"));
+    }
+
     private static MetricSample Sample(DateTimeOffset time, double cpu) =>
         new(time, new Dictionary<string, double> { [MetricNames.CpuTotal] = cpu });
 

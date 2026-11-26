@@ -103,6 +103,16 @@ public sealed class HistoryStore : IDisposable
         ALTER TABLE events ADD COLUMN test_json TEXT;
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """,
+
+        // 4: crash dump analyses, kept after Windows deletes the dump. The debugger's full output is kept as evidence.
+        """
+        CREATE TABLE dump_analyses (
+            file_name TEXT PRIMARY KEY,
+            analyzed_utc_ticks INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            debugger_output TEXT
+        );
+        """,
     ];
 
     private static readonly string[] EventParameterNames =
@@ -265,6 +275,52 @@ public sealed class HistoryStore : IDisposable
         command.Parameters.AddWithValue("$key", key);
         command.Parameters.AddWithValue("$value", value);
         command.ExecuteNonQuery();
+    }
+
+    // ---- Crash dump analyses ----
+
+    /// <summary>Saves (or replaces) what was learned from one dump file, with the debugger's full output if it ran.</summary>
+    public void SaveDumpAnalysis(DumpAnalysis analysis, string? debuggerOutput)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO dump_analyses (file_name, analyzed_utc_ticks, json, debugger_output)
+            VALUES ($name, $ticks, $json, $output)
+            ON CONFLICT (file_name) DO UPDATE SET
+                analyzed_utc_ticks = excluded.analyzed_utc_ticks, json = excluded.json, debugger_output = excluded.debugger_output
+            """;
+        command.Parameters.AddWithValue("$name", analysis.FileName);
+        command.Parameters.AddWithValue("$ticks", analysis.AnalyzedAt.UtcTicks);
+        command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(analysis, JsonOptions));
+        command.Parameters.AddWithValue("$output", (object?)debuggerOutput ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Every analyzed dump, newest file first.</summary>
+    public List<DumpAnalysis> GetDumpAnalyses()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT json FROM dump_analyses";
+        using var reader = command.ExecuteReader();
+        var result = new List<DumpAnalysis>();
+        while (reader.Read())
+        {
+            if (JsonSerializer.Deserialize<DumpAnalysis>(reader.GetString(0), JsonOptions) is { } analysis)
+            {
+                result.Add(analysis);
+            }
+        }
+
+        return result.OrderByDescending(a => a.Modified).ToList();
+    }
+
+    /// <summary>The debugger's full "!analyze -v" output for a dump, or null if it never ran on it.</summary>
+    public string? GetDebuggerOutput(string fileName)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT debugger_output FROM dump_analyses WHERE file_name = $name";
+        command.Parameters.AddWithValue("$name", fileName);
+        return command.ExecuteScalar() as string;
     }
 
     // ---- Clearing and deleting ----

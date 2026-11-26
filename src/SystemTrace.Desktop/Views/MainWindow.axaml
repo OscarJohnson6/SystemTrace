@@ -243,24 +243,6 @@
           <!-- ===== Right column ===== -->
           <StackPanel Grid.Column="2" Spacing="16">
 
-            <!-- Live recording: start/stop and a running account of what has been recorded. -->
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto,8,Auto">
-                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Classes="heading" Text="Live recording" Margin="0" />
-                    <Ellipse Width="10" Height="10" Fill="{DynamicResource CriticalBrush}" VerticalAlignment="Center"
-                             IsVisible="{Binding IsRecording}" ToolTip.Tip="Recording" />
-                  </StackPanel>
-                  <Button Grid.Column="1" Content="Start" Classes="accent" Command="{Binding StartRecordingCommand}"
-                          IsEnabled="{Binding CanStartRecording}" />
-                  <Button Grid.Column="3" Content="Stop" Command="{Binding StopRecordingCommand}"
-                          IsEnabled="{Binding IsRecording}" />
-                </Grid>
-                <SelectableTextBlock Classes="muted" Text="{Binding RecordingStatus}" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-
             <Border Classes="card">
               <StackPanel>
                 <TextBlock Classes="heading" Text="Configuration" />
@@ -280,8 +262,19 @@
             <!-- Crash dumps and tests: the evidence files behind crashes, and hardware test results. Only shown when there are any. -->
             <Border Classes="card" IsVisible="{Binding HasDumpsOrTests}">
               <StackPanel Spacing="4">
-                <TextBlock Classes="heading" Text="Crash dumps and tests" />
+                <!-- The arrow points up while expanded (click to fold away) and down while collapsed (click to show). -->
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="heading" Text="Crash dumps and tests" Margin="0" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="small" Command="{Binding ToggleDumpsExpandedCommand}" Padding="8,4"
+                          ToolTip.Tip="Show or hide this card's contents">
+                    <Panel>
+                      <Path Data="M 0,6 L 6,0 L 12,6" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.6" IsVisible="{Binding DumpsExpanded}" />
+                      <Path Data="M 0,0 L 6,6 L 12,0" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.6" IsVisible="{Binding !DumpsExpanded}" />
+                    </Panel>
+                  </Button>
+                </Grid>
 
+                <StackPanel Spacing="4" IsVisible="{Binding DumpsExpanded}" Margin="0,6,0,0">
                 <StackPanel IsVisible="{Binding HasCrashDumps}">
                   <TextBlock Classes="columnHeader" Text="Crash dumps" Margin="0,0,0,2" />
                   <ItemsControl ItemsSource="{Binding CrashDumps}">
@@ -293,13 +286,37 @@
                             <SelectableTextBlock Classes="mono" Text="{Binding FileName}" IsVisible="{Binding OnDisk}" />
                             <SelectableTextBlock Classes="mono muted" Text="{Binding FileName}" IsVisible="{Binding !OnDisk}" TextDecorations="Strikethrough" />
                             <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
+                            <!-- Analysis results, once dumps have been analyzed: the header's facts, then the debugger's interpretation. -->
+                            <SelectableTextBlock Classes="mono" FontSize="12" Text="{Binding Header}" TextWrapping="Wrap" IsVisible="{Binding HasHeader}" Margin="0,2,0,0" />
+                            <SelectableTextBlock FontSize="12" Text="{Binding Debugger}" TextWrapping="Wrap" IsVisible="{Binding HasDebugger}" />
+                            <SelectableTextBlock Classes="muted" FontSize="12" FontStyle="Italic" Text="{Binding Warning}" TextWrapping="Wrap" IsVisible="{Binding HasWarning}" />
+                            <Button Classes="small" Content="Call stack..." HorizontalAlignment="Left" Margin="0,3,0,0" IsVisible="{Binding HasStack}">
+                              <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedLeft">
+                                  <StackPanel Spacing="2" MaxWidth="720">
+                                    <TextBlock Classes="columnHeader" Text="Crashing thread, innermost call first" Margin="0,0,0,4" />
+                                    <ItemsControl ItemsSource="{Binding Stack}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                          <SelectableTextBlock Classes="mono" FontSize="12" Text="{Binding}" />
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </StackPanel>
+                                </Flyout>
+                              </Button.Flyout>
+                            </Button>
                           </StackPanel>
                         </Grid>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Classes="muted" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap"
-                             Text="Dumps are what WinDbg opens. Reading them needs administrator rights; analysis inside SystemTrace is planned." />
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,8">
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="{Binding DumpsPending}" IsVisible="{Binding DumpsPending, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Button Grid.Column="1" Classes="small" Content="Analyze dumps..." Command="{Binding OpenDumpDialogCommand}" IsEnabled="{Binding !IsBusy}"
+                            ToolTip.Tip="Read each dump's header, and run the Windows debugger's analysis when it's installed." />
+                  </Grid>
                 </StackPanel>
 
                 <TextBlock Classes="columnHeader" Text="Hardware tests" Margin="0,0,0,2" IsVisible="{Binding HasHardwareTests}" />
@@ -323,6 +340,7 @@
                 </ItemsControl>
                 <TextBlock Classes="muted" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" IsVisible="{Binding HasHardwareTests}"
                            Text="A failed test is the hardware reporting its own fault. Windows Memory Diagnostic doesn't say which module; test modules one at a time to find it." />
+                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -400,13 +418,40 @@
       </TabItem>
 
       <!-- Recordings: what live recording captured, per session or for the minutes before a crash. -->
-      <TabItem Header="Recordings">
-        <Grid ColumnDefinitions="300,16,*" DataContext="{Binding Recordings}" x:DataType="vm:RecordingsViewModel">
+      <TabItem AutomationProperties.Name="Recordings">
+        <!-- A red dot in the tab header while recording, so it's visible from the dashboard too. -->
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Recordings" VerticalAlignment="Center" />
+            <Ellipse Width="9" Height="9" Fill="{DynamicResource CriticalBrush}" VerticalAlignment="Center"
+                     IsVisible="{Binding Recordings.IsRecording}" ToolTip.Tip="Recording" />
+          </StackPanel>
+        </TabItem.Header>
+        <Grid ColumnDefinitions="320,16,*" DataContext="{Binding Recordings}" x:DataType="vm:RecordingsViewModel">
+          <DockPanel>
+          <!-- Live recording: start/stop and a running account of what has been recorded. -->
+          <Border DockPanel.Dock="Top" Classes="card" Margin="0,0,0,16">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto,8,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Classes="heading" Text="Live recording" Margin="0" />
+                  <Ellipse Width="10" Height="10" Fill="{DynamicResource CriticalBrush}" VerticalAlignment="Center"
+                           IsVisible="{Binding IsRecording}" ToolTip.Tip="Recording" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Start" Classes="accent" Command="{Binding StartRecordingCommand}"
+                        IsEnabled="{Binding CanStartRecording}" />
+                <Button Grid.Column="3" Content="Stop" Command="{Binding StopRecordingCommand}"
+                        IsEnabled="{Binding IsRecording}" />
+              </Grid>
+              <SelectableTextBlock Classes="muted" Text="{Binding RecordingStatus}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
           <Border Classes="card" VerticalAlignment="Stretch">
             <DockPanel>
               <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Sessions" />
               <TextBlock DockPanel.Dock="Top" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasSessions}"
-                         Text="No recordings yet. Start one from the Live recording card on the dashboard." />
+                         Text="No recordings yet. Start one above." />
               <ListBox ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" Background="Transparent">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:SessionItem">
@@ -419,13 +464,32 @@
               </ListBox>
             </DockPanel>
           </Border>
+          </DockPanel>
 
           <ScrollViewer Grid.Column="2">
             <StackPanel Spacing="16">
               <Border Classes="card">
                 <StackPanel Spacing="4">
-                  <SelectableTextBlock Classes="heading" Margin="0" Text="{Binding Heading}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <SelectableTextBlock Classes="heading" Margin="0" Text="{Binding Heading}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
+                    <!-- Export what's shown: every sample at full resolution, not just the charted points. -->
+                    <Button Grid.Column="1" Content="Export..." VerticalAlignment="Top" Margin="12,0,0,0" IsEnabled="{Binding CanExport}">
+                      <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedRight">
+                          <StackPanel Spacing="8" Width="320">
+                            <TextBlock FontWeight="SemiBold" Text="Export this recording as JSON" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                                       Text="Every sample at full resolution, min, average and peak per metric, the hardware it ran on, and anything Windows logged meanwhile. Useful for comparing how hard different programs push each component." />
+                            <CheckBox Content="Hide machine and user names" IsChecked="{Binding ExportRedacted}" />
+                            <Button Content="Save recording..." Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
+                          </StackPanel>
+                        </Flyout>
+                      </Button.Flyout>
+                    </Button>
+                  </Grid>
                   <SelectableTextBlock Classes="muted" Text="{Binding Subheading}" TextWrapping="Wrap" />
+                  <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding ExportStatus}" TextWrapping="Wrap"
+                                       IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </Border>
 
@@ -510,6 +574,38 @@
                     Foreground="{DynamicResource CriticalBrush}" />
           </StackPanel>
           <Button Content="Cancel" Command="{Binding CancelWipeCommand}" HorizontalAlignment="Right" />
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Dump analysis dialog: says what each step does (permission prompt, copying, network use) before any of it happens. -->
+    <Border Background="#80000000" IsVisible="{Binding IsDumpDialogOpen}">
+      <Border Classes="card" Width="600" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="heading" Text="Analyze crash dumps" Margin="0" />
+          <StackPanel Spacing="4">
+            <TextBlock FontWeight="SemiBold" Text="1. Copy the dumps" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding DumpCopyStep}" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock FontWeight="SemiBold" Text="2. Read each dump" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="The header Windows wrote at the moment of the crash: the stop code, the exact crash time and the Windows build. Needs no other tools." />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding DumpDebuggerStep}" />
+          </StackPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding DumpHasDebugger}">
+            <CheckBox IsChecked="{Binding DumpUseSymbolServer}">
+              <TextBlock TextWrapping="Wrap"
+                         Text="Download Windows' symbol files from Microsoft (msdl.microsoft.com). Without them the debugger can't name functions inside Windows. Only file names and IDs are sent, never the dump; the first analysis downloads a few hundred MB, which are kept for later." />
+            </CheckBox>
+            <CheckBox Content="Analyze all copied dumps again, not only new ones" IsChecked="{Binding DumpReanalyze}" />
+          </StackPanel>
+          <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                     Text="The debugger's analysis says where a crash surfaced. That is often, but not always, the cause: memory errors and other drivers can make innocent code crash." />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Cancel" Command="{Binding CancelDumpDialogCommand}" />
+            <Button Content="Analyze" Classes="accent" Command="{Binding AnalyzeDumpsCommand}" />
+          </StackPanel>
         </StackPanel>
       </Border>
     </Border>

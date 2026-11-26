@@ -26,6 +26,11 @@ rather than guessed.
 > - `systemtrace ignore <id>`: hide known, harmless noise for good (unlike resolve, never flagged RECURRED).
 > - Windows Memory Diagnostic results are collected; a test that found errors is a finding of its own.
 >   Crash dump files are listed and matched to their crashes, including ones Windows has deleted.
+> - `systemtrace dumps [--stack]` and `systemtrace dumps analyze`: copy crash dumps out of the administrator-only
+>   Minidump folder (one UAC prompt), read each dump's header, and run the Windows debugger's `!analyze -v` when
+>   WinDbg or the SDK debugger is installed. Symbols come from Microsoft's symbol server unless `--no-symbol-server`.
+> - `systemtrace recording <id> -o file.json`: export one recording with every sample, per-metric statistics, the
+>   hardware and anything Windows logged meanwhile.
 > - `systemtrace wipe [--everything] --yes`: clear all resolutions and ignores, or delete all SystemTrace data.
 > - `systemtrace note add "Disabled XMP" [--at ...]` and `systemtrace compare <note-or-date>`: record changes and
 >   compare findings and configuration before and after them.
@@ -69,10 +74,11 @@ dotnet run --project src/SystemTrace.Desktop
 ```
 
 A dashboard with day/week/month timeline charts, findings that need attention (resolve or unresolve them in
-place), recent crashes, the current configuration, notes, and recurring events. **Live recording** samples
-CPU, memory, disk and GPU load every second and keeps the last 24 hours, so the minutes before a crash or
-freeze are preserved. The **Recordings** tab charts each session, and a crash with a recording before it gets
-a "Show recorded load before this crash" button. From the CLI: `systemtrace recording [id]`. All text can be selected and
+place), recent crashes, crash dumps with their analysis, the current configuration, notes, and recurring events.
+The **Recordings** tab starts and stops **live recording**, which samples CPU, memory, disk and GPU load every
+second and keeps the last 24 hours, so the minutes before a crash or freeze are preserved. It charts each
+session, exports any of them as JSON, and a crash with a recording before it gets a "Show recorded load before
+this crash" button. From the CLI: `systemtrace recording [id]`. All text can be selected and
 copied. It uses the same history database as the CLI; add `-- --history-db test.db` to try things on a scratch copy.
 
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)

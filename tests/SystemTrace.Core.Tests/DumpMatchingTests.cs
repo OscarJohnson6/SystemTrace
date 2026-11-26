@@ -43,6 +43,21 @@ public class DumpMatchingTests
         Assert.All(entries, e => Assert.Null(e.Crash));
     }
 
+    [Fact]
+    public void DumpsOutsideThePeriodAreLeftOutUnlessACrashInThePeriodNamesThem()
+    {
+        var old = new DumpFile(@"C:\Windows\Minidump\old.dmp", 1, Time.AddDays(-40));
+        var recent = new DumpFile(@"C:\Windows\Minidump\recent.dmp", 1, Time.AddDays(-2));
+
+        // Written just before the period starts, but its crash was logged (at the next boot) inside it.
+        var edge = new DumpFile(@"C:\Windows\Minidump\edge.dmp", 1, Time.AddDays(-7).AddMinutes(-5));
+        var edgeCrash = Crash(Time.AddDays(-7).AddMinutes(2), @"C:\WINDOWS\Minidump\edge.dmp");
+
+        var entries = DumpMatching.Match([edgeCrash], [old, recent, edge], since: Time.AddDays(-7), until: Time);
+
+        Assert.Equal(["recent.dmp", "edge.dmp"], entries.Select(e => e.FileName));
+    }
+
     private static CrashIncident Crash(DateTimeOffset at, string dumpPath) =>
         new(CrashKind.KernelCrash, at, new BugCheck(0x1A, 0x41792, 0, 0, 0), dumpPath, [], []);
 }

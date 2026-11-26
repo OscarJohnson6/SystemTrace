@@ -167,10 +167,23 @@ internal static class HistoryCommands
     }
 
     /// <summary>Lists recording sessions, or summarizes one: minimum, average and peak of each metric.</summary>
-    public static async Task<int> ShowRecordingAsync(long? sessionId, string? historyPath)
+    public static async Task<int> ShowRecordingAsync(
+        long? sessionId, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
         using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
         var sessions = store.GetRecordingSessions();
+        if (sessionId is null && outputPath is not null)
+        {
+            return await FailAsync("Give the recording number to export, e.g. systemtrace recording 3 -o recording.json");
+        }
+
+        if (outputPath is not null && sessions.FirstOrDefault(s => s.Id == sessionId) is { } toExport)
+        {
+            var result = await RecordingExporter.ExportAsync(store, RecordingExportRequest.ForSession(toExport), outputPath, redact, cancellationToken);
+            Console.WriteLine($"Wrote {result.Path} ({result.Bytes / 1024.0:F0} KB): {result.SampleCount} samples and {result.EventCount} logged events.");
+            return 0;
+        }
+
         if (sessionId is null)
         {
             if (sessions.Count == 0)

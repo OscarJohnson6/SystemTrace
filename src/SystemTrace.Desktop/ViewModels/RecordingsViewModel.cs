@@ -2,8 +2,10 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
+using SystemTrace.Services;
 using SystemTrace.Storage;
 
 namespace SystemTrace.Desktop.ViewModels;
@@ -17,11 +19,186 @@ public sealed record MetricChartItem(string Label, string Stats, IReadOnlyList<d
 public sealed record SummaryRow(string Label, string Min, string Average, string Peak, string PeakAt, string High);
 
 /// <summary>
-/// The Recordings tab: a list of recording sessions, and charts plus a summary table for whatever is
-/// selected, either a whole session or the minutes before a crash.
+/// The Recordings tab: starting and stopping live recording, a list of recording sessions, and charts plus
+/// a summary table for whatever is selected, either a whole session or the minutes before a crash.
 /// </summary>
-public sealed partial class RecordingsViewModel(string historyPath) : ObservableObject
+public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
 {
+    private readonly string historyPath;
+
+    public RecordingsViewModel(string historyPath)
+    {
+        this.historyPath = historyPath;
+
+        // Progress<T> captures the UI thread here, so the recorder's reports (made on its background
+        // thread) arrive on the UI thread, where bound properties can be updated.
+        if (PlatformServices.CreateMetricSource() is { } probe)
+        {
+            probe.Dispose();
+            _recorder = new Recorder(historyPath, () => PlatformServices.CreateMetricSource()!, new Progress<RecorderStatus>(ShowRecorderStatus));
+            CanRecord = true;
+            RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second and keeps the last "
+                + $"{Recorder.Retention.TotalHours:0} hours, so the minutes before a crash or freeze can be examined afterwards.";
+        }
+        else
+        {
+            RecordingStatus = "Live recording is not implemented on this platform yet.";
+        }
+    }
+
+    // ---- Live recording ----
+
+    private readonly Recorder? _recorder;
+
+    [ObservableProperty]
+    public partial bool CanRecord { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartRecording))]
+    public partial bool IsRecording { get; set; }
+
+    public bool CanStartRecording => CanRecord && !IsRecording;
+
+    [ObservableProperty]
+    public partial string RecordingStatus { get; set; } = string.Empty;
+
+    [RelayCommand]
+    private void StartRecording()
+    {
+        _recorder?.Start();
+        IsRecording = true;
+    }
+
+    [RelayCommand]
+    private async Task StopRecordingAsync()
+    {
+        if (_recorder is not null)
+        {
+            RecordingStatus = "Stopping and saving the remaining samples...";
+            await _recorder.StopAsync();
+        }
+    }
+
+    /// <summary>Called when the app closes: stops recording and saves what's buffered, so the end of a recording isn't lost.</summary>
+    public void Dispose() => _recorder?.Dispose();
+
+    private void ShowRecorderStatus(RecorderStatus status)
+    {
+        // A recording just ended: list it.
+        if (IsRecording && !status.IsRecording)
+        {
+            _ = LoadSessionsAsync();
+        }
+
+        IsRecording = status.IsRecording;
+        if (status.StartedAt is not { } started)
+        {
+            return;
+        }
+
+        // "Verified" counts come from reading the database back, not from what the recorder believes it wrote.
+        if (status.IsRecording)
+        {
+            var elapsed = DateTimeOffset.Now - started;
+            var saved = status.LastSavedAt is { } at
+                ? $" {status.VerifiedSaved} verified on disk as of {at.LocalDateTime:HH:mm:ss}."
+                : " Not saved yet (saves every 10 s).";
+            RecordingStatus = $"Recording since {started.LocalDateTime:HH:mm:ss}: {status.SampleCount} samples over {Duration(elapsed)}.{saved}"
+                + (status.Latest is { } latest ? $"{Environment.NewLine}Latest: {DescribeSample(latest)}" : string.Empty);
+        }
+        else
+        {
+            var stopped = status.StoppedAt ?? DateTimeOffset.Now;
+            RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
+                + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
+                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {status.DatabasePath}."
+                + $" Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
+        }
+    }
+
+    // A short human summary of one sample; absent metrics are simply left out.
+    private static string DescribeSample(IReadOnlyDictionary<string, double> values)
+    {
+        var parts = new List<string>();
+        void Percent(string label, string metric)
+        {
+            if (values.TryGetValue(metric, out var value))
+            {
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{label} {value:0}%"));
+            }
+        }
+
+        Percent("CPU", MetricNames.CpuTotal);
+        Percent("busiest core", MetricNames.CpuBusiestCore);
+        Percent("memory", MetricNames.MemoryUsed);
+        Percent("GPU", MetricNames.GpuUtilization);
+        if (values.TryGetValue(MetricNames.GpuDedicatedMemory, out var vram))
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"VRAM {vram / (1024.0 * 1024 * 1024):0.0} GiB"));
+        }
+
+        var busiestDisk = values.Where(kv => kv.Key.StartsWith("disk.", StringComparison.Ordinal) && kv.Key.EndsWith(".active_percent", StringComparison.Ordinal))
+            .OrderByDescending(kv => kv.Value)
+            .FirstOrDefault();
+        if (busiestDisk.Key is not null)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"busiest disk {busiestDisk.Value:0}% active"));
+        }
+
+        return parts.Count == 0 ? "no metrics available" : string.Join(", ", parts);
+    }
+
+    // ---- Export ----
+
+    /// <summary>Asks where to save; set by the window, like the dashboard's report export.</summary>
+    public Func<string, Task<string?>>? ChooseSavePath { get; set; }
+
+    // What is being shown, so Export writes exactly that: a whole session, or the minutes before a crash.
+    private RecordingExportRequest? _shown;
+
+    [ObservableProperty]
+    public partial string? ExportStatus { get; set; }
+
+    /// <summary>Replace the machine and user names, which can appear in the logged events' messages and paths.</summary>
+    [ObservableProperty]
+    public partial bool ExportRedacted { get; set; }
+
+    /// <summary>Something is shown that can be exported.</summary>
+    [ObservableProperty]
+    public partial bool CanExport { get; set; }
+
+    [RelayCommand]
+    private async Task ExportAsync(CancellationToken cancellationToken)
+    {
+        if (_shown is not { } request
+            || ChooseSavePath is null
+            || await ChooseSavePath(RecordingExporter.DefaultFileName(request)) is not { } path)
+        {
+            return;
+        }
+
+        ExportStatus = "Writing...";
+        var redact = ExportRedacted;
+        try
+        {
+            var result = await Task.Run(
+                async () =>
+                {
+                    using var store = HistoryStore.Open(historyPath);
+                    return await RecordingExporter.ExportAsync(store, request, path, redact, cancellationToken);
+                },
+                cancellationToken);
+            ExportStatus = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Saved {result.SampleCount} samples and {result.EventCount} logged events to {result.Path} ({result.Bytes / 1024.0:F0} KB).");
+        }
+#pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            ExportStatus = $"Export failed: {ex.Message}";
+        }
+    }
     // Roughly one point per horizontal pixel of a chart; more would just be drawn on top of each other.
     private const int MaxChartPoints = 600;
 
@@ -97,26 +274,18 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
         var (samples, hardware) = await Task.Run(() =>
         {
             using var store = HistoryStore.Open(historyPath);
-            return (store.GetSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue), HardwareAt(store, session.StartedAt));
+            return (store.GetSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue), RecordingExporter.HardwareAt(store, session.StartedAt));
         });
 
+        _shown = RecordingExportRequest.ForSession(session);
+        CanExport = samples.Count > 0;
+        ExportStatus = null;
         Heading = $"Recording #{session.Id}, {Format(session.StartedAt)}";
         Subheading = samples.Count == 0
             ? "No samples are kept for this recording (samples older than 24 hours are deleted)."
             : $"{samples.Count} samples, one every {session.Interval.TotalSeconds:0} s."
               + (session.StoppedAt is null ? " This recording ended without stopping, as it would if the PC crashed or lost power." : string.Empty);
         Show(samples, session.Interval, hardware);
-    }
-
-    /// <summary>
-    /// The configuration snapshot that describes the hardware during a recording: the last one taken
-    /// before it started (or the first one after, if none was). Used to name disks and give totals.
-    /// </summary>
-    private static ConfigurationSnapshot? HardwareAt(HistoryStore store, DateTimeOffset time)
-    {
-        var snapshots = store.GetSnapshots();
-        var entry = snapshots.LastOrDefault(s => s.TakenAt <= time) ?? snapshots.FirstOrDefault();
-        return entry is null ? null : store.LoadSnapshot(entry.Id);
     }
 
     /// <summary>Shows the minutes recorded before a crash Windows detected at <paramref name="detectedAt"/>.</summary>
@@ -129,13 +298,16 @@ public sealed partial class RecordingsViewModel(string historyPath) : Observable
             var sessions = store.GetRecordingSessions();
             var found = CrashContext.Find(detectedAt, store.GetSamples(from, to), sessions);
             var session = found is null ? null : sessions.LastOrDefault(s => s.StartedAt <= found.LastSampleAt);
-            return (found, session?.Interval ?? TimeSpan.FromSeconds(1), HardwareAt(store, from));
+            return (found, session?.Interval ?? TimeSpan.FromSeconds(1), RecordingExporter.HardwareAt(store, from));
         });
 
         _showingCrash = true;
         SelectedSession = null;
         _showingCrash = false;
 
+        _shown = context is null ? null : RecordingExportRequest.ForCrash(detectedAt, crashDescription, context, interval);
+        CanExport = _shown is not null;
+        ExportStatus = null;
         Heading = $"Before the {crashDescription.ToLowerInvariant()} recorded at {Format(detectedAt)}";
         if (context is null)
         {

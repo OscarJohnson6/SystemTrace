@@ -4,6 +4,12 @@ using SystemTrace.Core.Analysis;
 using SystemTrace.Services;
 using SystemTrace.Storage;
 
+// Started with a UAC prompt only to copy crash dumps (see 'dumps analyze'): do that and nothing else.
+if (DumpAnalysisService.TryRunElevatedHelper(args, out var helperExitCode))
+{
+    return helperExitCode;
+}
+
 const string InvalidSince = "Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.";
 
 var jsonOption = new Option<bool>("--json")
@@ -217,13 +223,45 @@ var recordingIdArgument = new Argument<long?>("id")
     Arity = ArgumentArity.ZeroOrOne,
 };
 
-var recordingCommand = new Command("recording", "List live recordings, or summarize one: min, average and peak per metric.")
+var recordingOutputOption = new Option<string>("--output", "-o")
 {
-    recordingIdArgument,
+    Description = "Export the recording to this JSON file: every sample, per-metric statistics, the hardware and events logged meanwhile.",
 };
 
-recordingCommand.SetAction((parseResult, _) =>
-    HistoryCommands.ShowRecordingAsync(parseResult.GetValue(recordingIdArgument), parseResult.GetValue(historyOption)));
+var recordingCommand = new Command("recording", "List live recordings, summarize one (min, average and peak per metric), or export one with -o.")
+{
+    recordingIdArgument,
+    recordingOutputOption,
+    redactOption,
+};
+
+recordingCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.ShowRecordingAsync(
+    parseResult.GetValue(recordingIdArgument),
+    parseResult.GetValue(recordingOutputOption),
+    parseResult.GetValue(redactOption),
+    parseResult.GetValue(historyOption),
+    cancellationToken));
+
+// ---- dumps ----
+
+var stackOption = new Option<bool>("--stack") { Description = "Also show the crashing thread's call stack from the debugger." };
+var dumpsCommand = new Command("dumps", "List crash dump files, the crash each belongs to, and what analysis found.") { stackOption };
+dumpsCommand.SetAction((parseResult, cancellationToken) =>
+    DumpsCommands.ListAsync(parseResult.GetValue(historyOption), parseResult.GetValue(stackOption), cancellationToken));
+
+var noSymbolServerOption = new Option<bool>("--no-symbol-server")
+{
+    Description = "Don't download Windows symbols from Microsoft's symbol server. The analysis is much weaker without them.",
+};
+var reanalyzeOption = new Option<bool>("--reanalyze") { Description = "Analyze every copied dump again, not only new ones." };
+var dumpsAnalyzeCommand = new Command("analyze", "Copy new crash dumps (asks for administrator permission) and analyze them.")
+{
+    noSymbolServerOption,
+    reanalyzeOption,
+};
+dumpsAnalyzeCommand.SetAction((parseResult, cancellationToken) => DumpsCommands.AnalyzeAsync(
+    parseResult.GetValue(historyOption), parseResult.GetValue(noSymbolServerOption), parseResult.GetValue(reanalyzeOption), cancellationToken));
+dumpsCommand.Subcommands.Add(dumpsAnalyzeCommand);
 
 var historyCommand = new Command("history", "Show what the local history database holds.");
 historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));
@@ -242,6 +280,7 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     noteCommand,
     compareCommand,
     recordingCommand,
+    dumpsCommand,
     historyCommand,
 };
 

@@ -23,7 +23,11 @@ public sealed record DiagnosticReport(
     IReadOnlyList<ReportSignature> CrashSignatures,
     IReadOnlyList<EventGroup> RecurringEvents,
     IReadOnlyList<Finding> Findings,
-    IReadOnlyList<UserNote> UserNotes);
+    IReadOnlyList<UserNote> UserNotes)
+{
+    /// <summary>What each crash dump in the window says (its header) and what the Windows debugger made of it, when analyzed.</summary>
+    public IReadOnlyList<DumpAnalysis> CrashDumps { get; init; } = [];
+}
 
 public sealed record ReportTool(string Name, string Version);
 

@@ -98,130 +98,11 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         SelectedWindow = WindowOptions[1];
         ResetNoteForm();
 
-        // Progress<T> captures the UI thread here, so the recorder's reports (made on its background
-        // thread) arrive on the UI thread, where bound properties can be updated.
-        if (PlatformServices.CreateMetricSource() is { } probe)
-        {
-            probe.Dispose();
-            _recorder = new Recorder(historyPath, () => PlatformServices.CreateMetricSource()!, new Progress<RecorderStatus>(ShowRecorderStatus));
-            CanRecord = true;
-            RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second and keeps the last "
-                + $"{Recorder.Retention.TotalHours:0} hours, so the minutes before a crash or freeze can be examined afterwards.";
-        }
-        else
-        {
-            RecordingStatus = "Live recording is not implemented on this platform yet.";
-        }
-
         _initialized = true;
     }
 
-    // ---- Live recording ----
-
-    private readonly Recorder? _recorder;
-
-    [ObservableProperty]
-    public partial bool CanRecord { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanStartRecording))]
-    public partial bool IsRecording { get; set; }
-
-    public bool CanStartRecording => CanRecord && !IsRecording;
-
-    [ObservableProperty]
-    public partial string RecordingStatus { get; set; } = string.Empty;
-
-    [RelayCommand]
-    private void StartRecording()
-    {
-        _recorder?.Start();
-        IsRecording = true;
-    }
-
-    [RelayCommand]
-    private async Task StopRecordingAsync()
-    {
-        if (_recorder is not null)
-        {
-            RecordingStatus = "Stopping and saving the remaining samples...";
-            await _recorder.StopAsync();
-        }
-    }
-
-    /// <summary>Called when the app closes: stops recording and saves what's buffered, so the end of a recording isn't lost.</summary>
-    public void Dispose() => _recorder?.Dispose();
-
-    private void ShowRecorderStatus(RecorderStatus status)
-    {
-        // A recording just ended: list it on the Recordings tab.
-        if (IsRecording && !status.IsRecording)
-        {
-            _ = Recordings.LoadSessionsAsync();
-        }
-
-        IsRecording = status.IsRecording;
-        if (status.StartedAt is not { } started)
-        {
-            return;
-        }
-
-        // "Verified" counts come from reading the database back, not from what the recorder believes it wrote.
-        if (status.IsRecording)
-        {
-            var elapsed = DateTimeOffset.Now - started;
-            var saved = status.LastSavedAt is { } at
-                ? $" {status.VerifiedSaved} verified on disk as of {at.LocalDateTime:HH:mm:ss}."
-                : " Not saved yet (saves every 10 s).";
-            RecordingStatus = $"Recording since {started.LocalDateTime:HH:mm:ss}: {status.SampleCount} samples over {Duration(elapsed)}.{saved}"
-                + (status.Latest is { } latest ? $"{Environment.NewLine}Latest: {DescribeSample(latest)}" : string.Empty);
-        }
-        else
-        {
-            var stopped = status.StoppedAt ?? DateTimeOffset.Now;
-            RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
-                + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
-                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {status.DatabasePath}."
-                + $" Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
-        }
-    }
-
-    // A short human summary of one sample; absent metrics are simply left out.
-    private static string DescribeSample(IReadOnlyDictionary<string, double> values)
-    {
-        var parts = new List<string>();
-        void Percent(string label, string metric)
-        {
-            if (values.TryGetValue(metric, out var value))
-            {
-                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{label} {value:0}%"));
-            }
-        }
-
-        Percent("CPU", MetricNames.CpuTotal);
-        Percent("busiest core", MetricNames.CpuBusiestCore);
-        Percent("memory", MetricNames.MemoryUsed);
-        Percent("GPU", MetricNames.GpuUtilization);
-        if (values.TryGetValue(MetricNames.GpuDedicatedMemory, out var vram))
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"VRAM {vram / (1024.0 * 1024 * 1024):0.0} GiB"));
-        }
-
-        var busiestDisk = values.Where(kv => kv.Key.StartsWith("disk.", StringComparison.Ordinal) && kv.Key.EndsWith(".active_percent", StringComparison.Ordinal))
-            .OrderByDescending(kv => kv.Value)
-            .FirstOrDefault();
-        if (busiestDisk.Key is not null)
-        {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"busiest disk {busiestDisk.Value:0}% active"));
-        }
-
-        return parts.Count == 0 ? "no metrics available" : string.Join(", ", parts);
-    }
-
-    private static string Duration(TimeSpan span) =>
-        span.TotalHours >= 1
-            ? string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalHours} h {span.Minutes} min")
-            : string.Create(CultureInfo.InvariantCulture, $"{span.Minutes} min {span.Seconds} s");
+    /// <summary>Called when the app closes: stops a live recording and saves what's buffered.</summary>
+    public void Dispose() => Recordings.Dispose();
 
     public IReadOnlyList<WindowOption> WindowOptions { get; } =
     [
@@ -252,6 +133,20 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
     /// <summary>The "Crash dumps and tests" card only appears when there's something to list.</summary>
     public bool HasDumpsOrTests => HasCrashDumps || HasHardwareTests;
+
+    /// <summary>False when the card is collapsed to just its header. Remembered in the history database's settings.</summary>
+    [ObservableProperty]
+    public partial bool DumpsExpanded { get; set; } = true;
+
+    private const string DumpsExpandedSetting = "ui.dumps_card_expanded";
+
+    [RelayCommand]
+    private async Task ToggleDumpsExpandedAsync()
+    {
+        DumpsExpanded = !DumpsExpanded;
+        var value = DumpsExpanded ? "1" : "0";
+        await TryWriteAsync(store => store.SetSetting(DumpsExpandedSetting, value));
+    }
 
     // The dump files found by the last refresh; matched to crashes whenever the overview is shown.
     private IReadOnlyList<DumpFile> _dumpFiles = [];
@@ -364,7 +259,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
             // All of this blocks (event log, WMI, SQLite), so it runs on a background thread. After the
             // await, execution continues on the UI thread, where it is safe to update bound properties.
-            var (overview, snapshot, notes, recorded) = await Task.Run(
+            var (overview, snapshot, notes, recorded, dumpsExpanded) = await Task.Run(
                 async () =>
                 {
                     StorageNotice ??= PlatformServices.StorageRedirectionNotice(_historyPath) ?? string.Empty;
@@ -373,11 +268,13 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
                     _dumpFiles = PlatformServices.ListCrashDumps() ?? [];
-                    return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview));
+                    _dumpAnalyses = store.GetDumpAnalyses().ToDictionary(a => a.FileName, StringComparer.OrdinalIgnoreCase);
+                    return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview), store.GetSetting(DumpsExpandedSetting) != "0");
                 },
                 cancellationToken);
 
             _crashesWithRecording = recorded;
+            DumpsExpanded = dumpsExpanded;
             ShowConfiguration(snapshot);
             await Recordings.LoadSessionsAsync();
             Replace(Notes, notes.OrderByDescending(n => n.At).Select(n => new NoteItem($"#{n.Id}", Format(n.At), n.Text)));
@@ -574,16 +471,10 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             e.Test.FoundErrors)));
         HasHardwareTests = HardwareTests.Count > 0;
 
-        Replace(CrashDumps, DumpMatching.Match(crashes, _dumpFiles).Select(d =>
-        {
-            var crash = d.Crash?.BugCheck is { } bugCheck ? $"{bugCheck.Signature} {bugCheck.Name}" : null;
-            var size = d.SizeBytes is { } bytes ? string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0.0} MB") : null;
-            var detail = d.OnDisk
-                ? string.Join(", ", new[] { size, crash ?? "no matching crash in this period" }.OfType<string>())
-                : $"{crash}: no longer on disk (Windows deletes older dumps)";
-            return new DumpItem(Format(d.Time), d.FileName, detail, d.OnDisk);
-        }));
+        var dumps = DumpMatching.Match(crashes, _dumpFiles, overview.Since, overview.Until);
+        Replace(CrashDumps, dumps.Select(ToDumpItem));
         HasCrashDumps = CrashDumps.Count > 0;
+        ShowDumpsPending(dumps);
 
         // When each finding occurred, for the "All N dates" lists. Crash findings are made of incidents,
         // event findings of individual events, grouped by the same keys FindingReview uses.
