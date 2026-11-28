@@ -211,6 +211,22 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void ChangeRoundTrips()
+    {
+        var change = new DiagnosticEvent("Service Control Manager", "System", 7045, Time, EventSeverity.Information, EventKind.SystemChange)
+        {
+            RecordId = 7,
+            Subject = "IOMap",
+            Change = new SystemChange(ChangeType.DriverInstalled, "IOMap", null, Minor: false),
+        };
+
+        using var store = HistoryStore.Open(DatabasePath);
+        store.ImportEvents([change]);
+
+        Assert.Equal(change.Change, Assert.Single(store.GetEvents()).Change);
+    }
+
+    [Fact]
     public void DumpAnalysisRoundTripsAndReanalysisReplacesIt()
     {
         var header = new DumpHeaderInfo(15, 26300, "x64", 20, new BugCheck(0x7E, 0xFFFFFFFFC0000005, 0xFFFFF8063D6A9B29, 0, 0), 4, Time, ["ntoskrnl.exe", "nvlddmkm.sys"]);

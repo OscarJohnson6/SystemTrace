@@ -80,6 +80,24 @@ public sealed record ChartBar(string Label, IReadOnlyList<ChartSegment> Segments
 {
     /// <summary>Labeled bars get a faint vertical guide line, so a bar can be traced down to its date.</summary>
     public bool HasLabel => Label.Length > 0;
+
+    /// <summary>What changed on the system during this bar's period (updates, new drivers, programs), or null.</summary>
+    public string? ChangeTooltip { get; init; }
+
+    public bool HasChange => ChangeTooltip is not null;
 }
 
 public sealed record LegendItem(string Name, IBrush Brush, int Count);
+
+/// <param name="Type">"Windows update", "Driver registered", ...</param>
+/// <param name="Detail">How often and since when, and the installed file; null when there's nothing to add.</param>
+/// <param name="Others">The rest of the same installer run, e.g. the other 26 packages of an SDK install.</param>
+/// <param name="IsDriver">Drivers run in the kernel, where a fault is a crash, so they're shown more prominently.</param>
+public sealed record ChangeItem(string When, string Type, string Name, string? Detail, IReadOnlyList<string> Others, bool IsDriver)
+{
+    public bool HasDetail => Detail is not null;
+
+    public bool HasOthers => Others.Count > 0;
+
+    public string OthersLabel => $"and {Others.Count} more";
+}

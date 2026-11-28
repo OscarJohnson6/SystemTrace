@@ -27,6 +27,9 @@ public sealed record DiagnosticReport(
 {
     /// <summary>What each crash dump in the window says (its header) and what the Windows debugger made of it, when analyzed.</summary>
     public IReadOnlyList<DumpAnalysis> CrashDumps { get; init; } = [];
+
+    /// <summary>Updates, drivers, services and programs installed or removed in the window, grouped.</summary>
+    public IReadOnlyList<Analysis.ChangeGroup> Changes { get; init; } = [];
 }
 
 public sealed record ReportTool(string Name, string Version);

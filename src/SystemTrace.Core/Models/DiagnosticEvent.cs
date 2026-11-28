@@ -45,6 +45,9 @@ public enum EventKind
 
     /// <summary>A hardware test finished or was stopped (Windows: MemoryDiagnostics-Results 1101/1102/1103).</summary>
     HardwareTest,
+
+    /// <summary>An update, driver, service or program was installed or removed; see <see cref="DiagnosticEvent.Change"/>.</summary>
+    SystemChange,
 }
 
 public enum TestOutcome
@@ -96,6 +99,9 @@ public sealed record DiagnosticEvent(
 
     /// <summary>The outcome, when the event reports a hardware test.</summary>
     public HardwareTestResult? Test { get; init; }
+
+    /// <summary>What changed, when the event reports an installed update, driver, service or program.</summary>
+    public SystemChange? Change { get; init; }
 
     /// <summary>The power button was held to force the shutdown (Windows: Kernel-Power 41 PowerButtonTimestamp).</summary>
     public bool PowerButtonPressed { get; init; }

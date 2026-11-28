@@ -37,6 +37,13 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <!-- Something was installed in this period: a small diamond at the top, listing what on hover. -->
+          <Border Width="8" Height="8" Background="#00B294" VerticalAlignment="Top" HorizontalAlignment="Center"
+                  IsVisible="{Binding HasChange}" ToolTip.Tip="{Binding ChangeTooltip}">
+            <Border.RenderTransform>
+              <RotateTransform Angle="45" />
+            </Border.RenderTransform>
+          </Border>
         </Grid>
       </DockPanel>
     </DataTemplate>
@@ -148,7 +155,15 @@
                                 ItemsPanel="{StaticResource WrapPanelTemplate}" ItemTemplate="{StaticResource LegendTemplate}" />
                 </StackPanel>
 
-                <TextBlock Classes="muted" FontSize="12" Text="Hover over a bar for its counts." />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Classes="muted" FontSize="12" Text="Hover over a bar for its counts. A" />
+                  <Border Width="7" Height="7" Background="#00B294" VerticalAlignment="Center" Margin="2,0">
+                    <Border.RenderTransform>
+                      <RotateTransform Angle="45" />
+                    </Border.RenderTransform>
+                  </Border>
+                  <TextBlock Classes="muted" FontSize="12" Text="marks something newly installed then: hover over it to see what." />
+                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -369,6 +384,54 @@
                           <SelectableTextBlock Classes="muted" Text="{Binding Id}" />
                           <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding When}" />
                           <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+
+            <!-- Changes: what Windows logged as installed or removed, newest first. The logged counterpart of Notes. -->
+            <Border Classes="card">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="heading" Text="Changes" Margin="0" VerticalAlignment="Center" />
+                  <CheckBox Grid.Column="1" Content="Include routine updates" IsChecked="{Binding ShowRoutineChanges}"
+                            ToolTip.Tip="Defender definition updates (several a day) and Microsoft Store app updates" />
+                </Grid>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Updates, drivers, services and programs Windows logged as installed or removed. Drivers that register each time their program starts are counted, not repeated." />
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding ChangesSummary}" TextWrapping="Wrap"
+                           IsVisible="{Binding ChangesSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasChanges}">
+                  <ItemsControl ItemsSource="{Binding Changes}" Margin="0,0,12,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ChangeItem">
+                        <Grid ColumnDefinitions="120,*" Margin="0,4">
+                          <StackPanel>
+                            <SelectableTextBlock Classes="muted" Text="{Binding When}" />
+                            <SelectableTextBlock Classes="muted" FontSize="11" Text="{Binding Type}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1">
+                            <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" IsVisible="{Binding IsDriver}" />
+                            <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" IsVisible="{Binding !IsDriver}" />
+                            <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" />
+                            <!-- The rest of one installer run, in a pop-up so a 30-package SDK install stays one row. -->
+                            <Button Classes="dates" Content="{Binding OthersLabel}" HorizontalAlignment="Left" IsVisible="{Binding HasOthers}">
+                              <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedLeft">
+                                  <ItemsControl ItemsSource="{Binding Others}" MaxWidth="560">
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate x:DataType="x:String">
+                                        <SelectableTextBlock FontSize="12" Text="{Binding}" TextWrapping="Wrap" Margin="0,1" />
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </Flyout>
+                              </Button.Flyout>
+                            </Button>
+                          </StackPanel>
                         </Grid>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>

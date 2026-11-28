@@ -15,6 +15,9 @@ public sealed record EventOverview(
 {
     /// <summary>End of the window; null means up to now.</summary>
     public DateTimeOffset? Until { get; init; }
+
+    /// <summary>Updates, drivers, services and programs installed or removed in the window, grouped.</summary>
+    public IReadOnlyList<ChangeGroup> Changes { get; init; } = [];
 }
 
 public static class EventOverviewLoader
@@ -43,6 +46,8 @@ public static class EventOverviewLoader
         }
         var analysis = EventAnalyzer.Analyze(events);
         var findings = FindingReview.Review(analysis, events, store.GetResolutions());
-        return new EventOverview(since, sources, events, analysis, findings) { Until = until };
+        // Changes look at all of history, so a driver installed long ago and reinstalled now isn't mistaken for new.
+        var changes = ChangeTimeline.Build(since is null ? events : store.GetEvents(), since, until);
+        return new EventOverview(since, sources, events, analysis, findings) { Until = until, Changes = changes };
     }
 }

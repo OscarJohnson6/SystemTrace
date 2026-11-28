@@ -181,7 +181,47 @@ public class WindowsEventInterpreterTests
     {
         var xpath = WindowsEventCatalog.BuildXPath("Application", new DateTimeOffset(2026, 11, 17, 18, 0, 0, TimeSpan.FromHours(-6)));
 
-        Assert.Equal("*[System[(EventID=1000) and TimeCreated[@SystemTime>='2026-11-18T00:00:00.000Z']]]", xpath);
+        Assert.Equal("*[System[(EventID=1000 or EventID=1033 or EventID=1034) and TimeCreated[@SystemTime>='2026-11-18T00:00:00.000Z']]]", xpath);
+    }
+
+    [Theory]
+    [InlineData("2026-11 Security Update (KB5132061) (26300.9974)", ChangeType.WindowsUpdate, "2026-11 Security Update (KB5132061) (26300.9974)", "KB5132061", false)]
+    [InlineData("NVIDIA - Display - 32.0.15.6094", ChangeType.DriverUpdate, "NVIDIA - Display", "32.0.15.6094", false)]
+    [InlineData("Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.463.504.0) - Current Channel (Broad)",
+        ChangeType.WindowsUpdate, "Microsoft Defender security intelligence", "1.463.504.0", true)]
+    [InlineData("9NRZT3Q9R3DL-Microsoft.WindowsAppRuntime.2", ChangeType.WindowsUpdate, "Microsoft.WindowsAppRuntime.2", null, true)]
+    public void UpdateTitlesAreClassified(string title, ChangeType type, string name, string? version, bool minor)
+    {
+        Assert.Equal(new SystemChange(type, name, version, minor), WindowsEventInterpreter.ParseUpdateTitle(title));
+    }
+
+    [Fact]
+    public void ServiceInstallOfAKernelDriverIsADriverChange()
+    {
+        var result = Interpret("Service Control Manager", "System", 7045, new()
+        {
+            ["ServiceName"] = "IOMap",
+            ["ImagePath"] = @"\??\C:\WINDOWS\system32\drivers\IOMap64.sys",
+            ["ServiceType"] = "kernel mode driver",
+            ["StartType"] = "demand start",
+        });
+
+        Assert.Equal(new SystemChange(ChangeType.DriverInstalled, "IOMap", null, false), result!.Change);
+        Assert.Equal(@"\??\C:\WINDOWS\system32\drivers\IOMap64.sys", result.FilePath);
+    }
+
+    [Fact]
+    public void MsiInstallerFieldsArePositional()
+    {
+        var installed = Interpret("MsiInstaller", "Application", 1033, new()
+        {
+            ["0"] = "Corsair Device Control Service", ["1"] = "1.9.18", ["2"] = "1033", ["3"] = "0", ["4"] = "Corsair",
+        });
+        var removed = Interpret("MsiInstaller", "Application", 1034, new() { ["0"] = "Corsair Device Control Service", ["1"] = "1.9.18", ["3"] = "0" });
+
+        Assert.Equal(new SystemChange(ChangeType.ProgramInstalled, "Corsair Device Control Service", "1.9.18", false), installed!.Change);
+        Assert.Equal("Corsair", installed.Detail);
+        Assert.Equal(ChangeType.ProgramRemoved, removed!.Change!.Type);
     }
 
     private static DiagnosticEvent? Interpret(string provider, string channel, int id, Dictionary<string, string> data) =>

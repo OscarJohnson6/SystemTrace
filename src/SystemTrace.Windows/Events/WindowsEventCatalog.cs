@@ -30,6 +30,10 @@ internal static class WindowsEventCatalog
         // 1101 passed, 1102 failed, 1103 aborted. (1201/1202 only repeat pass/fail without the details.)
         new("Microsoft-Windows-MemoryDiagnostics-Results", SystemChannel, [1101, 1102, 1103], EventKind.HardwareTest),
         new("Application Error", ApplicationChannel, [1000], EventKind.ApplicationCrash),
+        // Changes: 19 = update installed, 7045 = service (often a driver) registered, MsiInstaller 1033/1034 = product installed/removed.
+        new("Microsoft-Windows-WindowsUpdateClient", SystemChannel, [19], EventKind.SystemChange),
+        new("Service Control Manager", SystemChannel, [7045], EventKind.SystemChange),
+        new("MsiInstaller", ApplicationChannel, [1033, 1034], EventKind.SystemChange),
         new("Microsoft-Windows-Kernel-EventTracing", KernelEventTracingChannel, [2], EventKind.TracingSessionFailure),
     ];
 
@@ -41,7 +45,7 @@ internal static class WindowsEventCatalog
     /// <summary>
     /// Bump when <see cref="WindowsEventInterpreter"/> extracts fields differently, so stored history is re-interpreted.
     /// </summary>
-    private const int InterpreterVersion = 2;
+    private const int InterpreterVersion = 3;
 
     /// <summary>A fingerprint of the catalog entries and interpreter version; changes whenever either does.</summary>
     public static string Version { get; } = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(

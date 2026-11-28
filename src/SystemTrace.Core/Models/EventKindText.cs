@@ -16,6 +16,8 @@ public static class EventKindText
         EventKind.BugCheckReport => "Bugcheck report",
         EventKind.RequestedShutdown => "Requested shutdown",
         EventKind.CrashDumpStatus => "Crash dump status",
+        EventKind.HardwareTest => "Hardware test",
+        EventKind.SystemChange => "System change",
         _ => kind.ToString(),
     };
 }

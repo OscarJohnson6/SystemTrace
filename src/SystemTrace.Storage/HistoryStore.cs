@@ -113,12 +113,15 @@ public sealed class HistoryStore : IDisposable
             debugger_output TEXT
         );
         """,
+
+        // 5: what an update, driver, service or program event changed.
+        "ALTER TABLE events ADD COLUMN change_json TEXT;",
     ];
 
     private static readonly string[] EventParameterNames =
     [
         "$provider", "$channel", "$eventId", "$recordId", "$ticks", "$offset", "$severity", "$kind",
-        "$subject", "$detail", "$filePath", "$bugCheck", "$powerButton", "$message", "$data", "$imported", "$test",
+        "$subject", "$detail", "$filePath", "$bugCheck", "$powerButton", "$message", "$data", "$imported", "$test", "$change",
     ];
 
     private readonly SqliteConnection _connection;
@@ -173,14 +176,14 @@ public sealed class HistoryStore : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             INSERT INTO events (provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
-                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, imported_utc_ticks, test_json)
+                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, imported_utc_ticks, test_json, change_json)
             VALUES ($provider, $channel, $eventId, $recordId, $ticks, $offset, $severity, $kind,
-                $subject, $detail, $filePath, $bugCheck, $powerButton, $message, $data, $imported, $test)
+                $subject, $detail, $filePath, $bugCheck, $powerButton, $message, $data, $imported, $test, $change)
             ON CONFLICT (channel, record_id, timestamp_utc_ticks) DO UPDATE SET
                 severity = excluded.severity, kind = excluded.kind, subject = excluded.subject, detail = excluded.detail,
                 file_path = excluded.file_path, bug_check_json = excluded.bug_check_json,
                 power_button_pressed = excluded.power_button_pressed, message = excluded.message,
-                data_json = excluded.data_json, test_json = excluded.test_json
+                data_json = excluded.data_json, test_json = excluded.test_json, change_json = excluded.change_json
             """;
 
         // Created once and rebound per row. No explicit type, so each value binds as what it is (integer or text).
@@ -212,6 +215,7 @@ public sealed class HistoryStore : IDisposable
             parameters["$data"].Value = JsonSerializer.Serialize(e.Data, JsonOptions);
             parameters["$imported"].Value = imported;
             parameters["$test"].Value = e.Test is null ? DBNull.Value : JsonSerializer.Serialize(e.Test, JsonOptions);
+            parameters["$change"].Value = e.Change is null ? DBNull.Value : JsonSerializer.Serialize(e.Change, JsonOptions);
             command.ExecuteNonQuery();
         }
 
@@ -225,7 +229,7 @@ public sealed class HistoryStore : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
-                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, test_json
+                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, test_json, change_json
             FROM events WHERE timestamp_utc_ticks >= $since ORDER BY timestamp_utc_ticks
             """;
         command.Parameters.AddWithValue("$since", since?.UtcTicks ?? 0);
@@ -251,6 +255,7 @@ public sealed class HistoryStore : IDisposable
                 Message = NullableString(reader, 13),
                 Data = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(14), JsonOptions) ?? [],
                 Test = NullableString(reader, 15) is { } test ? JsonSerializer.Deserialize<HardwareTestResult>(test, JsonOptions) : null,
+                Change = NullableString(reader, 16) is { } change ? JsonSerializer.Deserialize<SystemChange>(change, JsonOptions) : null,
             });
         }
 

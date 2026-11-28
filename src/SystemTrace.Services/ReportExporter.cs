@@ -64,6 +64,7 @@ public static class ReportExporter
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         report = report with
         {
+            Changes = overview.Changes,
             CrashDumps = store.GetDumpAnalyses()
                 .Where(a => dumpNames.Contains(a.FileName) || ((since is null || a.Modified >= since) && (until is null || a.Modified <= until)))
                 .ToList(),

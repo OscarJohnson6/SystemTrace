@@ -29,6 +29,8 @@ rather than guessed.
 > - `systemtrace dumps [--stack]` and `systemtrace dumps analyze`: copy crash dumps out of the administrator-only
 >   Minidump folder (one UAC prompt), read each dump's header, and run the Windows debugger's `!analyze -v` when
 >   WinDbg or the SDK debugger is installed. Symbols come from Microsoft's symbol server unless `--no-symbol-server`.
+> - `systemtrace changes [--since 90d] [--all]`: Windows updates, drivers, services and programs installed or removed,
+>   from the Windows logs (often months back). Drivers that register on every launch are counted, not repeated.
 > - `systemtrace recording <id> -o file.json`: export one recording with every sample, per-metric statistics, the
 >   hardware and anything Windows logged meanwhile.
 > - `systemtrace wipe [--everything] --yes`: clear all resolutions and ignores, or delete all SystemTrace data.
@@ -74,7 +76,7 @@ dotnet run --project src/SystemTrace.Desktop
 ```
 
 A dashboard with day/week/month timeline charts, findings that need attention (resolve or unresolve them in
-place), recent crashes, crash dumps with their analysis, the current configuration, notes, and recurring events.
+place), recent crashes, crash dumps with their analysis, what was installed when (also marked on the crash chart), the current configuration, notes, and recurring events.
 The **Recordings** tab starts and stops **live recording**, which samples CPU, memory, disk and GPU load every
 second and keeps the last 24 hours, so the minutes before a crash or freeze are preserved. It charts each
 session, exports any of them as JSON, and a crash with a recording before it gets a "Show recorded load before

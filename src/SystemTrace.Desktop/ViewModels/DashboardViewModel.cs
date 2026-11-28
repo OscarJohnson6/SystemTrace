@@ -529,6 +529,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             .Select(ToItem));
 
         ShowCharts(overview);
+        ShowChanges(overview);
     }
 
     // Two charts because the scales differ wildly: a few crashes a month versus dozens of background errors a day.
@@ -546,7 +547,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
         var incidents = Timeline.Build(
             overview.Analysis.Crashes.Select(c => (c.DetectedAt, CrashKindText.Describe(c.Kind))), from, now, granularity);
-        var peak = FillChart(IncidentBars, IncidentLegend, incidents, IncidentCategories, granularity);
+        var peak = FillChart(IncidentBars, IncidentLegend, incidents, IncidentCategories, granularity, ChartChanges(overview));
         IncidentChartTitle = $"Crashes and unexpected shutdowns per {per} (peak {peak})";
 
         var events = Timeline.Build(
@@ -564,7 +565,8 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         ObservableCollection<LegendItem> legend,
         IReadOnlyList<TimelineBucket> buckets,
         (string Name, IBrush Brush)[] categories,
-        TimelineGranularity granularity)
+        TimelineGranularity granularity,
+        IReadOnlyList<(DateTimeOffset Time, string Text)>? changes = null)
     {
         var peak = Math.Max(1, buckets.Count == 0 ? 0 : buckets.Max(b => b.Total));
 
@@ -588,7 +590,13 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 : $"{range}: {bucket.Total}" + string.Concat(present.Select(c => $"{Environment.NewLine}  {c.Name}: {bucket.Counts[c.Name]}"));
 
             var label = index % labelEvery == 0 ? bucket.Start.ToString(labelFormat, CultureInfo.InvariantCulture) : string.Empty;
-            return new ChartBar(label, segments, tooltip);
+            // Changes in this bar's period become a marker above it, with the list as its tooltip.
+            var inBucket = changes?.Where(c => c.Time >= bucket.Start && c.Time < bucket.End).Select(c => c.Text).ToList() ?? [];
+            var changeTooltip = inBucket.Count == 0
+                ? null
+                : $"Changed in {range}:" + string.Concat(inBucket.Take(12).Select(c => $"{Environment.NewLine}  {c}"))
+                  + (inBucket.Count > 12 ? $"{Environment.NewLine}  and {inBucket.Count - 12} more (see Changes)" : string.Empty);
+            return new ChartBar(label, segments, tooltip) { ChangeTooltip = changeTooltip };
         }));
 
         Replace(legend, categories

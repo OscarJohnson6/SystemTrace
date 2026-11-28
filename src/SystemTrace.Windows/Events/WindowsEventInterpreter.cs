@@ -64,6 +64,7 @@ internal static partial class WindowsEventInterpreter
             EventKind.UpdateFailure => result with { Subject = Get(data, "updateTitle", "1") },
             EventKind.DisplayDriverRecovery => result with { Subject = Get(data, "0") },
             EventKind.HardwareTest => result with { Subject = MemoryTestName, Test = ParseMemoryTest(data) },
+            EventKind.SystemChange => InterpretChange(raw, result),
             _ => result,
         };
     }
@@ -215,4 +216,83 @@ internal static partial class WindowsEventInterpreter
 
     [GeneratedRegex(@"^\s*(0x[0-9a-fA-F]+)\s*\(\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*\)")]
     private static partial Regex BugCheckTextPattern();
+
+    // ---- System changes ----
+
+    private static DiagnosticEvent InterpretChange(RawWindowsEvent raw, DiagnosticEvent result)
+    {
+        var data = raw.Data;
+        switch (raw.Provider)
+        {
+            case "Microsoft-Windows-WindowsUpdateClient" when Get(data, "updateTitle", "0") is { } title:
+                var update = ParseUpdateTitle(title);
+                return result with { Subject = update.Name, Change = update };
+
+            case "Service Control Manager" when NullIfEmpty(Get(data, "ServiceName", "0")) is { } service:
+                var type = Get(data, "ServiceType", "2") ?? string.Empty;
+                var isDriver = type.Contains("driver", StringComparison.OrdinalIgnoreCase);
+                return result with
+                {
+                    Subject = service,
+                    FilePath = NullIfEmpty(Get(data, "ImagePath", "1")),
+                    Detail = NullIfEmpty(type),
+                    Change = new SystemChange(isDriver ? ChangeType.DriverInstalled : ChangeType.ServiceInstalled, service, null, Minor: false),
+                };
+
+            // Classic event with unnamed fields: product name, version, language, status, manufacturer.
+            case "MsiInstaller" when NullIfEmpty(Get(data, "0")) is { } product:
+                var status = Get(data, "3");
+                return result with
+                {
+                    Subject = product,
+                    Detail = status is null or "0" ? NullIfEmpty(Get(data, "4")) : $"installer status {status}",
+                    Change = new SystemChange(
+                        raw.EventId == 1034 ? ChangeType.ProgramRemoved : ChangeType.ProgramInstalled, product, NullIfEmpty(Get(data, "1")), Minor: false),
+                };
+
+            default:
+                return result;
+        }
+    }
+
+    /// <summary>
+    /// Classifies a Windows Update title. Drivers arrive as "Vendor - Class - Version"; Defender definitions and
+    /// Store apps are routine (minor). The KB number or version is pulled out so repeated updates of the same
+    /// thing share a name.
+    /// </summary>
+    internal static SystemChange ParseUpdateTitle(string title)
+    {
+        title = title.Trim();
+        if (DefenderDefinitionsPattern().Match(title) is { Success: true } defender)
+        {
+            return new SystemChange(ChangeType.WindowsUpdate, "Microsoft Defender security intelligence", defender.Groups[1].Value, Minor: true);
+        }
+
+        // Store app updates are titled by product ID: "9NRZT3Q9R3DL-Microsoft.WindowsAppRuntime.2".
+        if (StoreAppPattern().Match(title) is { Success: true } store)
+        {
+            return new SystemChange(ChangeType.WindowsUpdate, store.Groups[1].Value, null, Minor: true);
+        }
+
+        if (DriverTitlePattern().Match(title) is { Success: true } driver)
+        {
+            return new SystemChange(ChangeType.DriverUpdate, $"{driver.Groups[1].Value.Trim()} - {driver.Groups[2].Value.Trim()}", driver.Groups[3].Value, Minor: false);
+        }
+
+        var kb = KbPattern().Match(title);
+        return new SystemChange(ChangeType.WindowsUpdate, title, kb.Success ? kb.Value : null, Minor: false);
+    }
+
+    [GeneratedRegex(@"^Security Intelligence Update for Microsoft Defender Antivirus.*\(Version ([0-9.]+)\)", RegexOptions.IgnoreCase)]
+    private static partial Regex DefenderDefinitionsPattern();
+
+    [GeneratedRegex(@"^[0-9A-Z]{12}-(.+)$")]
+    private static partial Regex StoreAppPattern();
+
+    // "NVIDIA - Display - 32.0.15.6094", "Intel Corporation - Extension - 2.1.0.5": vendor, class, version.
+    [GeneratedRegex(@"^(.+?) - (.+?) - ([0-9][0-9.]*)$")]
+    private static partial Regex DriverTitlePattern();
+
+    [GeneratedRegex(@"KB\d{6,8}")]
+    private static partial Regex KbPattern();
 }

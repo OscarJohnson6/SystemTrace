@@ -242,6 +242,26 @@ recordingCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.S
     parseResult.GetValue(historyOption),
     cancellationToken));
 
+// ---- changes ----
+
+var allChangesOption = new Option<bool>("--all") { Description = "Include routine changes: Defender definition updates and Store app updates." };
+var changesCommand = new Command("changes", "Updates, drivers, services and programs installed or removed, from the Windows logs.")
+{
+    sinceOption,
+    allChangesOption,
+};
+
+changesCommand.SetAction(async (parseResult, cancellationToken) =>
+{
+    if (!SinceParser.TryParse(parseResult.GetValue(sinceOption), DateTimeOffset.Now, out var since))
+    {
+        await Console.Error.WriteLineAsync(InvalidSince);
+        return 2;
+    }
+
+    return await ChangesCommand.RunAsync(since, parseResult.GetValue(allChangesOption), parseResult.GetValue(historyOption), cancellationToken);
+});
+
 // ---- dumps ----
 
 var stackOption = new Option<bool>("--stack") { Description = "Also show the crashing thread's call stack from the debugger." };
@@ -280,6 +300,7 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     noteCommand,
     compareCommand,
     recordingCommand,
+    changesCommand,
     dumpsCommand,
     historyCommand,
 };
