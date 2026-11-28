@@ -58,14 +58,17 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     /// <summary>The Recordings tab.</summary>
     public RecordingsViewModel Recordings { get; }
 
-    /// <summary>0 = Dashboard, 1 = Recordings. Bound to the TabControl so commands can switch tabs.</summary>
+    /// <summary>The System tab: deep scans and the inventory they saved.</summary>
+    public SystemViewModel SystemTab { get; }
+
+    /// <summary>The TabControl's index; see <see cref="AppTab"/>. Bound so commands can switch tabs, and saved so the app reopens on it.</summary>
     [ObservableProperty]
     public partial int SelectedTab { get; set; }
 
     [RelayCommand]
     private async Task ShowCrashRecordingAsync(CrashItem crash)
     {
-        SelectedTab = 1;
+        SelectedTab = (int)AppTab.Recordings;
         await Recordings.ShowCrashAsync(crash.DetectedAt, crash.Kind);
     }
 
@@ -95,6 +98,12 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     {
         _historyPath = historyPath;
         Recordings = new RecordingsViewModel(historyPath);
+        SystemTab = new SystemViewModel(historyPath);
+        WatchExportability(Recordings);
+        WatchExportability(SystemTab);
+        SystemTab.ScanCompleted += (_, _) => _ = RefreshCommand.ExecuteAsync(null);
+        SelectedTab = (int)ReadSavedTab(historyPath);
+        DumpProgress.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ProgressTracker.IsActive)) { OnPropertyChanged(nameof(ShowBusyBar)); } };
         SelectedWindow = WindowOptions[1];
         ResetNoteForm();
 
@@ -155,7 +164,11 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     public partial bool ShowResolved { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowBusyBar), nameof(CanExportCurrent))]
     public partial bool IsBusy { get; set; }
+
+    /// <summary>The footer's busy bar, except while a card shows its own, measurable progress.</summary>
+    public bool ShowBusyBar => IsBusy && !DumpProgress.IsActive && !SystemTab.Scan.IsActive;
 
     [ObservableProperty]
     public partial string Status { get; set; } = "Starting...";
@@ -277,6 +290,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             DumpsExpanded = dumpsExpanded;
             ShowConfiguration(snapshot);
             await Recordings.LoadSessionsAsync();
+            await SystemTab.LoadScansAsync();
             Replace(Notes, notes.OrderByDescending(n => n.At).Select(n => new NoteItem($"#{n.Id}", Format(n.At), n.Text)));
             _overview = overview;
             if (overview is null)

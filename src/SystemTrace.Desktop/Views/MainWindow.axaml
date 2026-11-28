@@ -74,11 +74,13 @@
           <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
           <SelectableTextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
         </StackPanel>
+        <!-- Only the dashboard uses the period and "show resolved", so they're only shown there. -->
         <CheckBox Grid.Column="1" Content="Show resolved and ignored" Margin="0,0,16,0" VerticalAlignment="Center"
-                  IsChecked="{Binding ShowResolved}" />
+                  IsChecked="{Binding ShowResolved}" IsVisible="{Binding IsDashboardTab}" />
 
         <!-- Time window: the preset list, or (after picking "Custom range...") start and end dates with pop-up calendars. -->
-        <ComboBox Grid.Column="2" Margin="0,0,8,0" VerticalAlignment="Center" MinWidth="150"
+        <Panel Grid.Column="2" IsVisible="{Binding IsDashboardTab}">
+        <ComboBox Margin="0,0,8,0" VerticalAlignment="Center" MinWidth="150"
                   ItemsSource="{Binding WindowOptions}"
                   SelectedItem="{Binding SelectedWindow}"
                   IsEnabled="{Binding !IsBusy}"
@@ -89,7 +91,7 @@
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center"
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center"
                     IsVisible="{Binding IsCustomRange}">
           <TextBlock Text="Start:" VerticalAlignment="Center" />
           <CalendarDatePicker SelectedDate="{Binding CustomStart}" Width="140" />
@@ -100,19 +102,36 @@
           <TextBlock Classes="critical" Text="{Binding RangeError}" VerticalAlignment="Center"
                      IsVisible="{Binding RangeError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
+        </Panel>
         <Button Grid.Column="3" VerticalAlignment="Center" Content="Refresh" Command="{Binding RefreshCommand}" />
 
-        <!-- Export: the same JSON report as the CLI's "report", for the period being shown. -->
-        <Button Grid.Column="4" VerticalAlignment="Center" Content="Export..." Margin="8,0,0,0" IsEnabled="{Binding !IsBusy}">
+        <!-- One Export button whose meaning follows the tab (AppTab): the report, the recording shown, or the scan shown.
+             Its label says which, and the pop-up shows only that tab's options. -->
+        <Button Grid.Column="4" VerticalAlignment="Center" Content="{Binding ExportLabel}" Margin="8,0,0,0" IsEnabled="{Binding CanExportCurrent}">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
-              <StackPanel Spacing="8" Width="300">
-                <TextBlock FontWeight="SemiBold" Text="Export a JSON report" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                           Text="Configuration, crashes, findings, notes and the original log records for the period shown, in one file you can share or give to an AI assistant." />
-                <CheckBox Content="Hide machine and user names" IsChecked="{Binding ExportRedacted}" />
-                <Button Content="Save report..." Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
-              </StackPanel>
+              <Panel Width="320">
+                <StackPanel Spacing="8" IsVisible="{Binding IsDashboardTab}">
+                  <TextBlock FontWeight="SemiBold" Text="Export a JSON report" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                             Text="Configuration, crashes, findings, dump analyses, changes, notes and the original log records for the period shown, in one file you can share or give to an AI assistant." />
+                  <CheckBox Content="Hide machine and user names" IsChecked="{Binding ExportRedacted}" />
+                  <Button Content="Save report..." Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
+                </StackPanel>
+                <StackPanel Spacing="8" IsVisible="{Binding IsRecordingsTab}">
+                  <TextBlock FontWeight="SemiBold" Text="Export the recording shown as JSON" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                             Text="Every sample at full resolution, min, average and peak per metric, the hardware it ran on, and anything Windows logged meanwhile. Useful for comparing how hard different programs push each component." />
+                  <CheckBox Content="Hide machine and user names" IsChecked="{Binding Recordings.ExportRedacted}" />
+                  <Button Content="Save recording..." Classes="accent" Command="{Binding Recordings.ExportCommand}" HorizontalAlignment="Right" />
+                </StackPanel>
+                <StackPanel Spacing="8" IsVisible="{Binding IsSystemTab}">
+                  <TextBlock FontWeight="SemiBold" Text="Export the scan shown as JSON" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                             Text="Every driver, program, update, service and startup entry in the scan, and what changed since the scan before it." />
+                  <Button Content="Save scan..." Classes="accent" Command="{Binding ExportScanCommand}" HorizontalAlignment="Right" />
+                </StackPanel>
+              </Panel>
             </Flyout>
           </Button.Flyout>
         </Button>
@@ -122,7 +141,7 @@
       <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,12,0,0">
         <SelectableTextBlock Classes="critical" Text="{Binding StorageNotice}" TextWrapping="Wrap" IsVisible="{Binding HasStorageNotice}" />
         <Grid ColumnDefinitions="Auto,*,Auto">
-          <ProgressBar IsIndeterminate="True" Width="120" Margin="0,0,10,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" />
+          <ProgressBar IsIndeterminate="True" Width="120" Margin="0,0,10,0" VerticalAlignment="Center" IsVisible="{Binding ShowBusyBar}" />
           <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
           <Button Grid.Column="2" Classes="small" Content="Manage data..." Command="{Binding OpenWipeCommand}" Margin="10,0,0,0" />
         </Grid>
@@ -288,6 +307,15 @@
                     </Panel>
                   </Button>
                 </Grid>
+
+                <!-- Dump analysis progress: what it's doing, a bar that fills per dump, and a countdown estimate. -->
+                <Border Padding="10" CornerRadius="6" Background="{DynamicResource PageBrush}" IsVisible="{Binding DumpProgress.IsActive}" Margin="0,6,0,0">
+                  <StackPanel Spacing="4">
+                    <SelectableTextBlock Text="{Binding DumpProgress.Step}" TextWrapping="Wrap" />
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding DumpProgress.Percent}" Height="8" />
+                    <TextBlock Classes="muted" FontSize="12" Text="{Binding DumpProgress.Remaining}" />
+                  </StackPanel>
+                </Border>
 
                 <StackPanel Spacing="4" IsVisible="{Binding DumpsExpanded}" Margin="0,6,0,0">
                 <StackPanel IsVisible="{Binding HasCrashDumps}">
@@ -533,23 +561,8 @@
             <StackPanel Spacing="16">
               <Border Classes="card">
                 <StackPanel Spacing="4">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <SelectableTextBlock Classes="heading" Margin="0" Text="{Binding Heading}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
-                    <!-- Export what's shown: every sample at full resolution, not just the charted points. -->
-                    <Button Grid.Column="1" Content="Export..." VerticalAlignment="Top" Margin="12,0,0,0" IsEnabled="{Binding CanExport}">
-                      <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedRight">
-                          <StackPanel Spacing="8" Width="320">
-                            <TextBlock FontWeight="SemiBold" Text="Export this recording as JSON" />
-                            <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                                       Text="Every sample at full resolution, min, average and peak per metric, the hardware it ran on, and anything Windows logged meanwhile. Useful for comparing how hard different programs push each component." />
-                            <CheckBox Content="Hide machine and user names" IsChecked="{Binding ExportRedacted}" />
-                            <Button Content="Save recording..." Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
-                          </StackPanel>
-                        </Flyout>
-                      </Button.Flyout>
-                    </Button>
-                  </Grid>
+                  <!-- Exported with the header's "Export recording..." button. -->
+                  <SelectableTextBlock Classes="heading" Margin="0" Text="{Binding Heading}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
                   <SelectableTextBlock Classes="muted" Text="{Binding Subheading}" TextWrapping="Wrap" />
                   <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding ExportStatus}" TextWrapping="Wrap"
                                        IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -604,6 +617,120 @@
                           <SelectableTextBlock Grid.Column="4" Classes="muted" Text="{Binding PeakAt}" HorizontalAlignment="Right" />
                           <SelectableTextBlock Grid.Column="5" Classes="muted" Text="{Binding High}" HorizontalAlignment="Right" />
                         </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <!-- System: the deep scan (inventory plus crash dump analysis, side by side) and the archive of past scans. -->
+      <TabItem Header="System">
+        <Grid ColumnDefinitions="340,16,*" DataContext="{Binding SystemTab}" x:DataType="vm:SystemViewModel">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" Classes="card" Margin="0,0,0,16">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="heading" Text="Deep scan" Margin="0" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Saves a dated inventory of drivers (with versions), installed programs, Windows updates, services and startup entries, and shows what changed since the last scan. Takes about 10 seconds." />
+                <CheckBox IsChecked="{Binding AnalyzeDumps}">
+                  <TextBlock TextWrapping="Wrap" Text="Also analyze new crash dumps at the same time (asks for administrator permission if there are new ones)" />
+                </CheckBox>
+                <CheckBox IsChecked="{Binding UseSymbolServer}" IsEnabled="{Binding AnalyzeDumps}">
+                  <TextBlock TextWrapping="Wrap" Text="Let the debugger download Windows symbols from Microsoft" />
+                </CheckBox>
+                <Button Content="Run deep scan" Classes="accent" Command="{Binding RunScanCommand}" HorizontalAlignment="Left" />
+
+                <!-- Two parts running side by side, each with its own bar. -->
+                <StackPanel Spacing="4" IsVisible="{Binding Scan.IsActive}">
+                  <TextBlock FontWeight="SemiBold" Text="Inventory" />
+                  <TextBlock Text="{Binding Scan.Step}" TextWrapping="Wrap" FontSize="12" />
+                  <ProgressBar Minimum="0" Maximum="100" Value="{Binding Scan.Percent}" Height="8" />
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding Scan.Remaining}" />
+                </StackPanel>
+                <StackPanel Spacing="4" IsVisible="{Binding DumpProgress.IsActive}">
+                  <TextBlock FontWeight="SemiBold" Text="Crash dumps" />
+                  <TextBlock Text="{Binding DumpProgress.Step}" TextWrapping="Wrap" FontSize="12" />
+                  <ProgressBar Minimum="0" Maximum="100" Value="{Binding DumpProgress.Percent}" Height="8" />
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding DumpProgress.Remaining}" />
+                </StackPanel>
+                <SelectableTextBlock Text="{Binding ScanStatus}" TextWrapping="Wrap"
+                                     IsVisible="{Binding ScanStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Saved scans" />
+                <TextBlock DockPanel.Dock="Top" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasScans}"
+                           Text="No scans yet. Each scan is kept, so you can see what was installed on any scanned date." />
+                <ListBox ItemsSource="{Binding Scans}" SelectedItem="{Binding SelectedScan}" Background="Transparent">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ScanItem">
+                      <TextBlock Text="{Binding Title}" Margin="0,2" />
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+          </DockPanel>
+
+          <ScrollViewer Grid.Column="2">
+            <StackPanel Spacing="16">
+              <Border Classes="card">
+                <StackPanel Spacing="4">
+                  <SelectableTextBlock Margin="0" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" />
+                  <SelectableTextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" IsVisible="{Binding HasScans}">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="heading" Text="What changed" Margin="0" />
+                  <SelectableTextBlock Classes="muted" Text="{Binding DifferencesSummary}" TextWrapping="Wrap" />
+                  <ItemsControl ItemsSource="{Binding Differences}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DifferenceItem">
+                        <Grid ColumnDefinitions="80,120,*" Margin="0,3">
+                          <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Kind}" />
+                          <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding Category}" />
+                          <StackPanel Grid.Column="2">
+                            <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" IsVisible="{Binding IsDriver}" />
+                            <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" IsVisible="{Binding !IsDriver}" />
+                            <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding What}" TextWrapping="Wrap" IsVisible="{Binding HasWhat}" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+
+              <!-- Everything in the scan, one category at a time, with a filter. -->
+              <Border Classes="card" IsVisible="{Binding HasScans}">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,12,*,12,Auto">
+                    <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" MinWidth="170">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CategoryOption">
+                          <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBox Grid.Column="2" Text="{Binding Filter}" PlaceholderText="Filter by name, publisher or file, e.g. ASUS or IOMap" />
+                    <CheckBox Grid.Column="4" Content="Hide Microsoft's own" IsChecked="{Binding HideMicrosoft}" />
+                  </Grid>
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" />
+                  <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:InventoryRow">
+                        <StackPanel Margin="0,3">
+                          <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                          <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Facts}" TextWrapping="Wrap" />
+                        </StackPanel>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>

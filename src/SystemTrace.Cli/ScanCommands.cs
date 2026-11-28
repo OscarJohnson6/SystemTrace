@@ -1,0 +1,177 @@
+using System.Globalization;
+using SystemTrace.Core.Analysis;
+using SystemTrace.Core.Models;
+using SystemTrace.Services;
+using SystemTrace.Storage;
+
+namespace SystemTrace.Cli;
+
+/// <summary>"scan" (the deep scan) and "inventory" (look at saved scans).</summary>
+internal static class ScanCommands
+{
+    public static async Task<int> ScanAsync(bool noDumps, bool noSymbolServer, string? historyPath, CancellationToken cancellationToken)
+    {
+        if (!DeepScan.IsSupported)
+        {
+            await Console.Error.WriteLineAsync("The deep scan is only implemented on Windows so far.");
+            return 2;
+        }
+
+        var path = historyPath ?? HistoryStore.DefaultPath;
+        Console.WriteLine(noDumps
+            ? "Scanning drivers, programs, updates, services and startup entries..."
+            : "Scanning drivers, programs, updates, services and startup entries, and analyzing new crash dumps at the same time...");
+
+        // Both parts report from their own threads; Console.WriteLine is safe to call from either.
+        var inventory = new Progress<InventoryProgress>(p => Console.WriteLine($"  [inventory] {p.Step}"));
+        var dumps = new Progress<DumpAnalysisProgress>(p => Console.WriteLine($"  [dumps]     {p.Message}"));
+        var result = await DeepScan.RunAsync(path, new DeepScanOptions(!noDumps, !noSymbolServer), inventory, dumps, cancellationToken);
+
+        Console.WriteLine();
+        Console.WriteLine($"Saved scan #{result.Saved.Id}: {Counts(result.Inventory)}.");
+        foreach (var problem in result.Inventory.Problems)
+        {
+            Console.WriteLine($"  NOTE: {problem}");
+        }
+
+        if (result.Dumps is { } run)
+        {
+            Console.WriteLine(run.Problem is not null
+                ? $"Crash dumps: {run.Problem}"
+                : $"Crash dumps: analyzed {run.Analyzed} new, {run.WithDebugger} with the debugger. See them with: systemtrace dumps");
+        }
+
+        Console.WriteLine();
+        WriteDifferences(result.Previous, result.Differences);
+        return 0;
+    }
+
+    public static async Task<int> InventoryAsync(long? id, string? category, string? outputPath, string? historyPath)
+    {
+        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        var entries = store.GetInventories();
+        if (id is null)
+        {
+            if (entries.Count == 0)
+            {
+                Console.WriteLine("No scans yet. Run: systemtrace scan");
+            }
+
+            foreach (var entry in entries)
+            {
+                Console.WriteLine($"  #{entry.Id,-4} {TextFormat.DateTime(entry.TakenAt)}");
+            }
+
+            return 0;
+        }
+
+        if (DeepScan.Compare(store, id.Value) is not { } comparison)
+        {
+            await Console.Error.WriteLineAsync($"There is no scan #{id}. List them with: systemtrace inventory");
+            return 2;
+        }
+
+        if (outputPath is not null)
+        {
+            var full = Path.GetFullPath(outputPath);
+            await File.WriteAllTextAsync(full, ReportExporter.Serialize(comparison));
+            Console.WriteLine($"Wrote {full}.");
+            return 0;
+        }
+
+        var snapshot = comparison.Snapshot;
+        Console.WriteLine($"Scan #{comparison.Entry.Id}, {TextFormat.DateTime(snapshot.TakenAt)}: {snapshot.WindowsVersion}");
+        Console.WriteLine($"  {Counts(snapshot)}");
+        Console.WriteLine();
+
+        if (category is null)
+        {
+            WriteDifferences(comparison.Previous, comparison.Differences);
+            Console.WriteLine();
+            Console.WriteLine("List one category with --category drivers|programs|updates|services|startup.");
+            return 0;
+        }
+
+        if (ParseCategory(category) is not { } chosen)
+        {
+            await Console.Error.WriteLineAsync("Unknown category. Use drivers, programs, updates, services or startup.");
+            return 2;
+        }
+
+        foreach (var item in snapshot.Items.Where(i => i.Category == chosen).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var facts = new[]
+            {
+                item.Version,
+                item.Publisher,
+                item.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                item.Setting,
+                item.State,
+            }.OfType<string>();
+            Console.WriteLine($"  {item.Name}");
+            Console.WriteLine($"      {string.Join(", ", facts)}");
+        }
+
+        return 0;
+    }
+
+    private static void WriteDifferences(SnapshotEntry? previous, IReadOnlyList<InventoryDifference> differences)
+    {
+        if (previous is null)
+        {
+            Console.WriteLine("This is the first scan. The next one will show what changed since.");
+            return;
+        }
+
+        Console.WriteLine($"Since scan #{previous.Id} ({TextFormat.DateTime(previous.TakenAt)}):");
+        if (differences.Count == 0)
+        {
+            Console.WriteLine("  Nothing changed.");
+            return;
+        }
+
+        // Windows' own drivers and services change version with every Windows update; count them rather than list them.
+        var microsoft = differences.Where(d => d.Kind == InventoryChangeKind.Changed && d.Item.IsMicrosoft).ToList();
+        foreach (var d in differences.Except(microsoft))
+        {
+            var what = InventoryDiff.Describe(d);
+            Console.WriteLine($"  {d.Kind,-8} {Singular(d.Category),-15} {d.Item.Name}{(what.Length == 0 ? string.Empty : $": {what}")}");
+        }
+
+        if (microsoft.Count > 0)
+        {
+            Console.WriteLine($"  Changed  {microsoft.Count} Microsoft component(s), as a Windows update does.");
+        }
+    }
+
+    private static string Counts(InventorySnapshot snapshot) =>
+        string.Join(", ", snapshot.Items.GroupBy(i => i.Category).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Plural(g.Key)}"));
+
+    private static InventoryCategory? ParseCategory(string text) => text.ToLowerInvariant() switch
+    {
+        "drivers" or "driver" => InventoryCategory.Driver,
+        "programs" or "program" => InventoryCategory.Program,
+        "updates" or "update" => InventoryCategory.WindowsUpdate,
+        "services" or "service" => InventoryCategory.Service,
+        "startup" => InventoryCategory.Startup,
+        _ => null,
+    };
+
+    internal static string Plural(InventoryCategory category) => category switch
+    {
+        InventoryCategory.Driver => "drivers",
+        InventoryCategory.Program => "programs",
+        InventoryCategory.WindowsUpdate => "Windows updates",
+        InventoryCategory.Service => "services",
+        _ => "startup entries",
+    };
+
+    private static string Singular(InventoryCategory category) => category switch
+    {
+        InventoryCategory.Driver => "driver",
+        InventoryCategory.Program => "program",
+        InventoryCategory.WindowsUpdate => "Windows update",
+        InventoryCategory.Service => "service",
+        _ => "startup entry",
+    };
+}

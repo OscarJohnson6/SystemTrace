@@ -283,6 +283,29 @@ dumpsAnalyzeCommand.SetAction((parseResult, cancellationToken) => DumpsCommands.
     parseResult.GetValue(historyOption), parseResult.GetValue(noSymbolServerOption), parseResult.GetValue(reanalyzeOption), cancellationToken));
 dumpsCommand.Subcommands.Add(dumpsAnalyzeCommand);
 
+// ---- scan / inventory ----
+
+var noDumpsOption = new Option<bool>("--no-dumps") { Description = "Don't analyze crash dumps during the scan." };
+var scanCommand = new Command("scan", "Deep scan: save an inventory of drivers, programs, updates, services and startup entries, and analyze new crash dumps at the same time.")
+{
+    noDumpsOption,
+    noSymbolServerOption,
+};
+scanCommand.SetAction((parseResult, cancellationToken) => ScanCommands.ScanAsync(
+    parseResult.GetValue(noDumpsOption), parseResult.GetValue(noSymbolServerOption), parseResult.GetValue(historyOption), cancellationToken));
+
+var inventoryIdArgument = new Argument<long?>("id") { Description = "A scan number from the list; omit it to list scans.", Arity = ArgumentArity.ZeroOrOne };
+var categoryOption = new Option<string>("--category") { Description = "List one category: drivers, programs, updates, services or startup." };
+var inventoryOutputOption = new Option<string>("--output", "-o") { Description = "Export the scan and its differences from the previous scan to a JSON file." };
+var inventoryCommand = new Command("inventory", "List saved scans, or show one and what changed since the scan before it.")
+{
+    inventoryIdArgument,
+    categoryOption,
+    inventoryOutputOption,
+};
+inventoryCommand.SetAction((parseResult, _) => ScanCommands.InventoryAsync(
+    parseResult.GetValue(inventoryIdArgument), parseResult.GetValue(categoryOption), parseResult.GetValue(inventoryOutputOption), parseResult.GetValue(historyOption)));
+
 var historyCommand = new Command("history", "Show what the local history database holds.");
 historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));
 
@@ -302,6 +325,8 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     recordingCommand,
     changesCommand,
     dumpsCommand,
+    scanCommand,
+    inventoryCommand,
     historyCommand,
 };
 

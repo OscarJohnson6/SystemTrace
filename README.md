@@ -31,6 +31,8 @@ rather than guessed.
 >   WinDbg or the SDK debugger is installed. Symbols come from Microsoft's symbol server unless `--no-symbol-server`.
 > - `systemtrace changes [--since 90d] [--all]`: Windows updates, drivers, services and programs installed or removed,
 >   from the Windows logs (often months back). Drivers that register on every launch are counted, not repeated.
+> - `systemtrace scan`: deep scan. Saves a dated inventory of drivers (with versions), programs, Windows updates, services
+>   and startup entries, and analyzes new crash dumps at the same time. `systemtrace inventory [id]` shows what changed.
 > - `systemtrace recording <id> -o file.json`: export one recording with every sample, per-metric statistics, the
 >   hardware and anything Windows logged meanwhile.
 > - `systemtrace wipe [--everything] --yes`: clear all resolutions and ignores, or delete all SystemTrace data.

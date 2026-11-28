@@ -12,8 +12,11 @@ namespace SystemTrace.Services;
 /// <param name="Debugger">What can run "!analyze -v", if anything.</param>
 public sealed record DumpAnalysisStatus(IReadOnlyList<string> ToCopy, IReadOnlyList<string> ToAnalyze, DebuggerAvailability? Debugger, bool Supported);
 
-/// <summary>Progress, in words, for a status line.</summary>
-public sealed record DumpAnalysisProgress(string Message);
+/// <summary>Progress: in words for a status line, and as counts for a progress bar.</summary>
+/// <param name="Done">Dumps finished so far in this run.</param>
+/// <param name="Total">Dumps this run will analyze; 0 while still copying or preparing.</param>
+/// <param name="CurrentFile">The dump being analyzed now, if any.</param>
+public sealed record DumpAnalysisProgress(string Message, int Done = 0, int Total = 0, string? CurrentFile = null);
 
 /// <param name="Analyzed">Dumps analyzed in this run.</param>
 /// <param name="Problem">The step that stopped the run, if one did (e.g. permission declined).</param>
@@ -119,13 +122,18 @@ public static class DumpAnalysisService
         foreach (var file in pending)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report(new($"Analyzing {file.Name} ({analyzed + 1} of {pending.Count})"
-                + (debugger is null ? "..." : useSymbolServer && analyzed == 0 ? "; the first one downloads Windows symbols and can take several minutes..." : "...")));
+            progress?.Report(new(
+                $"Analyzing {analyzed + 1} of {pending.Count}: {file.Name}"
+                    + (debugger is not null && useSymbolServer && analyzed == 0 ? " (the first one also downloads Windows symbols)" : string.Empty),
+                analyzed,
+                pending.Count,
+                file.Name));
 
             var (analysis, output) = await AnalyzeFileAsync(file, debugger, store, useSymbolServer, cancellationToken);
             store.SaveDumpAnalysis(analysis, output);
             analyzed++;
             withDebugger += analysis.Debugger is null ? 0 : 1;
+            progress?.Report(new($"Analyzed {analyzed} of {pending.Count}", analyzed, pending.Count));
         }
 
         return new(analyzed, withDebugger, null);

@@ -15,6 +15,9 @@ public sealed partial class DashboardViewModel
 
     private DumpAnalysisStatus? _dumpStatus;
 
+    /// <summary>Shown at the top of the dumps card while analysis runs. 45 s per dump until real timings exist.</summary>
+    public ProgressTracker DumpProgress { get; } = new(defaultSecondsPerItem: 45);
+
     [ObservableProperty]
     public partial bool IsDumpDialogOpen { get; set; }
 
@@ -85,8 +88,10 @@ public sealed partial class DashboardViewModel
         var reanalyze = DumpReanalyze;
 
         IsBusy = true;
-        Status = "Analyzing crash dumps...";
-        var progress = new Progress<DumpAnalysisProgress>(p => Status = p.Message);
+        DumpsExpanded = true;
+        Status = "Analyzing crash dumps; progress is shown in the Crash dumps and tests card.";
+        DumpProgress.Start("Preparing...");
+        var progress = new Progress<DumpAnalysisProgress>(p => DumpProgress.Report(p.Message, p.Done, p.Total));
         try
         {
             var run = await Task.Run(
@@ -111,6 +116,7 @@ public sealed partial class DashboardViewModel
         }
         finally
         {
+            DumpProgress.Stop();
             IsBusy = false;
         }
     }

@@ -116,6 +116,16 @@ public sealed class HistoryStore : IDisposable
 
         // 5: what an update, driver, service or program event changed.
         "ALTER TABLE events ADD COLUMN change_json TEXT;",
+
+        // 6: inventory scans (drivers, programs, updates, services, startup entries), one JSON document each.
+        """
+        CREATE TABLE inventory_snapshots (
+            id INTEGER PRIMARY KEY,
+            taken_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            json TEXT NOT NULL
+        );
+        """,
     ];
 
     private static readonly string[] EventParameterNames =
@@ -280,6 +290,44 @@ public sealed class HistoryStore : IDisposable
         command.Parameters.AddWithValue("$key", key);
         command.Parameters.AddWithValue("$value", value);
         command.ExecuteNonQuery();
+    }
+
+    // ---- Inventory scans ----
+
+    public SnapshotEntry SaveInventory(InventorySnapshot snapshot)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO inventory_snapshots (taken_utc_ticks, offset_minutes, json) VALUES ($ticks, $offset, $json);
+            SELECT last_insert_rowid();
+            """;
+        command.Parameters.AddWithValue("$ticks", snapshot.TakenAt.UtcTicks);
+        command.Parameters.AddWithValue("$offset", (int)snapshot.TakenAt.Offset.TotalMinutes);
+        command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(snapshot, JsonOptions));
+        return new SnapshotEntry((long)command.ExecuteScalar()!, snapshot.TakenAt);
+    }
+
+    /// <summary>Saved scans, oldest first, without loading their contents.</summary>
+    public List<SnapshotEntry> GetInventories()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT id, taken_utc_ticks, offset_minutes FROM inventory_snapshots ORDER BY taken_utc_ticks";
+        using var reader = command.ExecuteReader();
+        var result = new List<SnapshotEntry>();
+        while (reader.Read())
+        {
+            result.Add(new SnapshotEntry(reader.GetInt64(0), ReadTime(reader, 1, 2)));
+        }
+
+        return result;
+    }
+
+    public InventorySnapshot? LoadInventory(long id)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT json FROM inventory_snapshots WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<InventorySnapshot>(json, JsonOptions) : null;
     }
 
     // ---- Crash dump analyses ----

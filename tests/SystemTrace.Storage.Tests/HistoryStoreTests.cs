@@ -211,6 +211,24 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void InventoryScansRoundTripInOrder()
+    {
+        var item = new InventoryItem(InventoryCategory.Driver, "IOMap", "IOMap", "3.2.0.0", "ASUSTeK Computer Inc.", new DateOnly(2026, 8, 13), @"C:\WINDOWS\system32\drivers\IOMap64.sys", "Disabled", "Running");
+        var first = new InventorySnapshot(Time, "Windows 11 Home 26H2", [item], []);
+        var second = first with { TakenAt = Time.AddDays(1), Unreadable = [InventoryCategory.WindowsUpdate] };
+
+        using var store = HistoryStore.Open(DatabasePath);
+        store.SaveInventory(second);
+        var saved = store.SaveInventory(first);
+
+        var entries = store.GetInventories();
+        Assert.Equal([Time, Time.AddDays(1)], entries.Select(e => e.TakenAt));
+        var loaded = store.LoadInventory(saved.Id)!;
+        Assert.Equal(item, Assert.Single(loaded.Items));
+        Assert.Equal([InventoryCategory.WindowsUpdate], store.LoadInventory(entries[1].Id)!.Unreadable);
+    }
+
+    [Fact]
     public void ChangeRoundTrips()
     {
         var change = new DiagnosticEvent("Service Control Manager", "System", 7045, Time, EventSeverity.Information, EventKind.SystemChange)
