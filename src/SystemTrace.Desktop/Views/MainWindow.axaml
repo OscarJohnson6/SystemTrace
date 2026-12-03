@@ -26,6 +26,8 @@
       <DockPanel Margin="1,0" Background="Transparent" ToolTip.Tip="{Binding Tooltip}">
         <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="10" Text="{Binding Label}"
                    HorizontalAlignment="Left" Margin="0,4,0,0" ClipToBounds="False" />
+        <!-- The bar is a button: clicking it lists exactly what it counts, below the charts. -->
+        <Button Classes="bar" Command="{Binding $parent[Window].((vm:DashboardViewModel)DataContext).ShowBarDetailsCommand}" CommandParameter="{Binding}">
         <Grid>
           <!-- Drawn first, so it sits behind the bar. -->
           <Border Width="1" HorizontalAlignment="Left" Background="{DynamicResource MutedBrush}" Opacity="0.5"
@@ -45,6 +47,7 @@
             </Border.RenderTransform>
           </Border>
         </Grid>
+        </Button>
       </DockPanel>
     </DataTemplate>
 
@@ -128,7 +131,7 @@
                 <StackPanel Spacing="8" IsVisible="{Binding IsSystemTab}">
                   <TextBlock FontWeight="SemiBold" Text="Export the scan shown as JSON" />
                   <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                             Text="Every driver, program, update, service and startup entry in the scan, and what changed since the scan before it." />
+                             Text="Every driver, program, service and startup entry in the scan, and what changed since the scan before it." />
                   <Button Content="Save scan..." Classes="accent" Command="{Binding ExportScanCommand}" HorizontalAlignment="Right" />
                 </StackPanel>
               </Panel>
@@ -175,14 +178,44 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock Classes="muted" FontSize="12" Text="Hover over a bar for its counts. A" />
+                  <TextBlock Classes="muted" FontSize="12" Text="Hover over a bar for its counts, click it for exactly what they were. A" />
                   <Border Width="7" Height="7" Background="#00B294" VerticalAlignment="Center" Margin="2,0">
                     <Border.RenderTransform>
                       <RotateTransform Angle="45" />
                     </Border.RenderTransform>
                   </Border>
-                  <TextBlock Classes="muted" FontSize="12" Text="marks something newly installed then: hover over it to see what." />
+                  <TextBlock Classes="muted" FontSize="12" Text="marks something newly installed then." />
                 </StackPanel>
+
+                <!-- What the clicked bar counts: each distinct event (source, ID, subject) with its count and times. -->
+                <Border Padding="12" CornerRadius="6" Background="{DynamicResource PageBrush}" IsVisible="{Binding HasBarDetails}">
+                  <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <SelectableTextBlock FontWeight="SemiBold" Text="{Binding BarDetailsHeading}" TextWrapping="Wrap" />
+                      <Button Grid.Column="1" Classes="small" Content="Close" Command="{Binding CloseBarDetailsCommand}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="70,*,170,230" Margin="0,4,0,0">
+                      <TextBlock Classes="columnHeader" Text="Count" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                      <TextBlock Grid.Column="1" Classes="columnHeader" Text="What" />
+                      <TextBlock Grid.Column="2" Classes="columnHeader" Text="Logged as" />
+                      <TextBlock Grid.Column="3" Classes="columnHeader" Text="When" />
+                    </Grid>
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding BarDetails}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:BarDetailRow">
+                            <Grid ColumnDefinitions="70,*,170,230" Margin="0,2">
+                              <SelectableTextBlock Text="{Binding Count}" HorizontalAlignment="Right" Margin="0,0,12,0" FontWeight="SemiBold" />
+                              <SelectableTextBlock Grid.Column="1" Text="{Binding What}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Grid.Column="2" Classes="muted" Text="{Binding Source}" TextWrapping="Wrap" />
+                              <SelectableTextBlock Grid.Column="3" Classes="muted" Text="{Binding When}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </StackPanel>
+                </Border>
               </StackPanel>
             </Border>
 
@@ -635,7 +668,7 @@
               <StackPanel Spacing="10">
                 <TextBlock Classes="heading" Text="Deep scan" Margin="0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="Saves a dated inventory of drivers (with versions), installed programs, Windows updates, services and startup entries, and shows what changed since the last scan. Takes about 10 seconds." />
+                           Text="Saves a dated inventory of drivers (with versions), installed programs, services and startup entries, and shows what changed since the last scan. Takes about 10 seconds. Windows updates are in the dashboard's Changes card." />
                 <CheckBox IsChecked="{Binding AnalyzeDumps}">
                   <TextBlock TextWrapping="Wrap" Text="Also analyze new crash dumps at the same time (asks for administrator permission if there are new ones)" />
                 </CheckBox>
@@ -726,26 +759,38 @@
                     <CheckBox Grid.Column="6" Content="Hide Microsoft's own" IsChecked="{Binding HideMicrosoft}" />
                   </Grid>
                   <TextBlock Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" TextWrapping="Wrap" />
-                  <ItemsControl ItemsSource="{Binding Items}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:InventoryRow">
-                        <StackPanel Margin="0,3">
-                          <!-- The state as a small tag in front of the name, so running versus stopped is clear at a glance. -->
-                          <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Border CornerRadius="3" Padding="5,0" Background="#00B294" IsVisible="{Binding IsRunning}" VerticalAlignment="Center">
-                              <TextBlock Text="Running" FontSize="11" Foreground="White" />
-                            </Border>
-                            <Border CornerRadius="3" Padding="5,0" BorderBrush="{DynamicResource MutedBrush}" BorderThickness="1"
-                                    IsVisible="{Binding IsNotRunning}" VerticalAlignment="Center">
-                              <TextBlock Classes="muted" Text="{Binding State}" FontSize="11" />
-                            </Border>
-                            <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
-                          </StackPanel>
-                          <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Facts}" TextWrapping="Wrap" />
-                        </StackPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                  <!-- A DataGrid: click a column header to sort by it, click again to reverse. Text columns sort by their
+                       typed values (SortMemberPath), so dates sort as dates and sizes by bytes, not alphabetically. -->
+                  <DataGrid ItemsSource="{Binding Items}" IsReadOnly="True" CanUserSortColumns="True" CanUserResizeColumns="True"
+                            GridLinesVisibility="Horizontal" HeadersVisibility="Column" Height="520"
+                            ClipboardCopyMode="IncludeHeader" SelectionMode="Extended">
+                    <DataGrid.Columns>
+                      <DataGridTemplateColumn Header="State" SortMemberPath="State" Width="90">
+                        <DataGridTemplateColumn.CellTemplate>
+                          <DataTemplate x:DataType="vm:InventoryRow">
+                            <Panel Margin="8,0" VerticalAlignment="Center">
+                              <Border CornerRadius="3" Padding="5,0" Background="#00B294" IsVisible="{Binding IsRunning}" HorizontalAlignment="Left">
+                                <TextBlock Text="Running" FontSize="11" Foreground="White" />
+                              </Border>
+                              <Border CornerRadius="3" Padding="5,0" BorderBrush="{DynamicResource MutedBrush}" BorderThickness="1"
+                                      IsVisible="{Binding IsNotRunning}" HorizontalAlignment="Left">
+                                <TextBlock Classes="muted" Text="{Binding State}" FontSize="11" />
+                              </Border>
+                            </Panel>
+                          </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                      </DataGridTemplateColumn>
+                      <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" />
+                      <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="*" />
+                      <DataGridTextColumn Header="Publisher" Binding="{Binding Publisher}" Width="1.5*" />
+                      <DataGridTextColumn Header="Date" Binding="{Binding DateText}" SortMemberPath="Date" Width="100" />
+                      <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="90" />
+                      <DataGridTextColumn Header="Start" Binding="{Binding StartMode}" Width="80" />
+                      <DataGridTextColumn Header="File" Binding="{Binding Path}" Width="3*" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                  <TextBlock Classes="muted" FontSize="12"
+                             Text="Click a column header to sort, again to reverse. Select rows and press Ctrl+C to copy them." />
                 </StackPanel>
               </Border>
             </StackPanel>

@@ -18,15 +18,27 @@ public sealed record DifferenceItem(string Kind, string Category, string Name, s
     public bool HasWhat => What.Length > 0;
 }
 
+/// <summary>One row of the inventory table. Text columns for display, with typed values alongside for sorting.</summary>
 /// <param name="State">"Running" or "Stopped" for drivers and services; null for other categories.</param>
-/// <param name="Facts">Version, publisher, date, start mode and file, whichever are known.</param>
-public sealed record InventoryRow(string Name, string? State, string Facts, bool IsMicrosoft)
+/// <param name="Date">Install date (programs) or file date (drivers); sorts as a date, not as text.</param>
+/// <param name="SizeBytes">Sorts by real size; <see cref="SizeText"/> is what's shown.</param>
+public sealed record InventoryRow(
+    string Name, string? State, string? Version, string? Publisher, DateOnly? Date, long? SizeBytes, string? StartMode, string? Path, bool IsMicrosoft)
 {
     public bool IsRunning => State == "Running";
 
     public bool IsNotRunning => State is not null && !IsRunning;
-}
 
+    public string DateText => Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+
+    public string SizeText => SizeBytes switch
+    {
+        null => string.Empty,
+        >= 1024L * 1024 * 1024 => string.Create(CultureInfo.InvariantCulture, $"{SizeBytes / (1024.0 * 1024 * 1024):0.0} GB"),
+        >= 1024L * 1024 => string.Create(CultureInfo.InvariantCulture, $"{SizeBytes / (1024.0 * 1024):0.0} MB"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{SizeBytes / 1024.0:0} KB"),
+    };
+}
 public sealed record CategoryOption(InventoryCategory Category, string Label);
 
 /// <summary>
@@ -79,7 +91,6 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
     [
         new(InventoryCategory.Driver, "Drivers"),
         new(InventoryCategory.Program, "Programs"),
-        new(InventoryCategory.WindowsUpdate, "Windows updates"),
         new(InventoryCategory.Service, "Services"),
         new(InventoryCategory.Startup, "Startup"),
     ];
@@ -277,15 +288,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
 
         foreach (var item in shown)
         {
-            var facts = new[]
-            {
-                item.Version,
-                item.Publisher,
-                item.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                item.Setting is null ? null : $"start: {item.Setting}",
-                item.Path,
-            }.OfType<string>();
-            Items.Add(new InventoryRow(item.Name, item.State, string.Join("  ·  ", facts), item.IsMicrosoft));
+            Items.Add(new InventoryRow(item.Name, item.State, item.Version, item.Publisher, item.Date, item.SizeBytes, item.Setting, item.Path, item.IsMicrosoft));
         }
 
         var hidden = new List<string>();

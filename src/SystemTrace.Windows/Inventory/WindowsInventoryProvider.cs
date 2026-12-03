@@ -8,8 +8,9 @@ using SystemTrace.Core.Models;
 namespace SystemTrace.Windows.Inventory;
 
 /// <summary>
-/// Collects the inventory for a deep scan: drivers (with file versions), installed programs, Windows updates,
-/// services and startup entries. Needs no administrator rights. Each part is read independently, so one that
+/// Collects the inventory for a deep scan: drivers (with file versions), installed programs, services and
+/// startup entries. Windows updates aren't collected: Windows exposes only a few of them this way, and Windows
+/// Update's own history (and the Changes timeline, from the logs) already covers them. Needs no administrator rights. Each part is read independently, so one that
 /// fails is reported in the snapshot's problems instead of stopping the scan.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -20,7 +21,6 @@ public static class WindowsInventoryProvider
         (InventoryCategory.Driver, "drivers and their file versions"),
         (InventoryCategory.Service, "services"),
         (InventoryCategory.Program, "installed programs"),
-        (InventoryCategory.WindowsUpdate, "Windows updates"),
         (InventoryCategory.Startup, "startup entries"),
     ];
 
@@ -42,7 +42,6 @@ public static class WindowsInventoryProvider
                     InventoryCategory.Driver => ReadDrivers(),
                     InventoryCategory.Service => ReadServices(),
                     InventoryCategory.Program => ReadPrograms(),
-                    InventoryCategory.WindowsUpdate => ReadUpdates(),
                     _ => ReadStartup(),
                 });
             }
@@ -65,7 +64,7 @@ public static class WindowsInventoryProvider
             var file = FileDetails(path);
             return new InventoryItem(
                 InventoryCategory.Driver, name, Display(o["DisplayName"], name), file.Version, file.Company, file.Date, path,
-                o["StartMode"] as string, o["State"] as string);
+                o["StartMode"] as string, o["State"] as string) { SizeBytes = file.Size };
         });
 
     // Version is left out for services: most run inside svchost.exe, whose version changes with every Windows update.
@@ -117,19 +116,14 @@ public static class WindowsInventoryProvider
                     InventoryPaths.ParseInstallDate(entry.GetValue("InstallDate") as string),
                     (entry.GetValue("InstallLocation") as string)?.Trim() is { Length: > 0 } location ? location : null,
                     null,
-                    null);
+                    null)
+                {
+                    // EstimatedSize is in KB, as the program's installer reported it.
+                    SizeBytes = entry.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : null,
+                };
             }
         }
     }
-
-    private static List<InventoryItem> ReadUpdates() =>
-        Query("SELECT HotFixID, Description, InstalledOn FROM Win32_QuickFixEngineering", o =>
-        {
-            var id = o["HotFixID"] as string ?? "?";
-            return new InventoryItem(
-                InventoryCategory.WindowsUpdate, id, $"{id} ({o["Description"] as string ?? "Update"})", null, "Microsoft",
-                InventoryPaths.ParseQuickFixDate(o["InstalledOn"] as string), null, null, null);
-        });
 
     private static List<InventoryItem> ReadStartup()
     {
@@ -169,7 +163,7 @@ public static class WindowsInventoryProvider
         return items;
     }
 
-    private sealed record FileFacts(string? Version, string? Company, DateOnly? Date);
+    private sealed record FileFacts(string? Version, string? Company, DateOnly? Date, long? Size = null);
 
     private static FileFacts FileDetails(string? path)
     {
@@ -184,7 +178,8 @@ public static class WindowsInventoryProvider
             var version = info.FileMajorPart + info.FileMinorPart + info.FileBuildPart + info.FilePrivatePart > 0
                 ? string.Create(CultureInfo.InvariantCulture, $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}")
                 : info.FileVersion?.Trim();
-            return new FileFacts(version, info.CompanyName?.Trim() is { Length: > 0 } company ? company : null, DateOnly.FromDateTime(File.GetLastWriteTime(path)));
+            var file = new FileInfo(path);
+            return new FileFacts(version, info.CompanyName?.Trim() is { Length: > 0 } company ? company : null, DateOnly.FromDateTime(file.LastWriteTime), file.Length);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

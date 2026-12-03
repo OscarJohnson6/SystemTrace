@@ -561,7 +561,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
         var incidents = Timeline.Build(
             overview.Analysis.Crashes.Select(c => (c.DetectedAt, CrashKindText.Describe(c.Kind))), from, now, granularity);
-        var peak = FillChart(IncidentBars, IncidentLegend, incidents, IncidentCategories, granularity, ChartChanges(overview));
+        var peak = FillChart(IncidentBars, IncidentLegend, incidents, IncidentCategories, granularity, isIncidentChart: true, ChartChanges(overview));
         IncidentChartTitle = $"Crashes and unexpected shutdowns per {per} (peak {peak})";
 
         var events = Timeline.Build(
@@ -569,7 +569,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             from,
             now,
             granularity);
-        peak = FillChart(EventBars, EventLegend, events, EventCategories, granularity);
+        peak = FillChart(EventBars, EventLegend, events, EventCategories, granularity, isIncidentChart: false);
         EventChartTitle = $"Other recorded errors per {per} (peak {peak})";
     }
 
@@ -580,6 +580,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         IReadOnlyList<TimelineBucket> buckets,
         (string Name, IBrush Brush)[] categories,
         TimelineGranularity granularity,
+        bool isIncidentChart,
         IReadOnlyList<(DateTimeOffset Time, string Text)>? changes = null)
     {
         var peak = Math.Max(1, buckets.Count == 0 ? 0 : buckets.Max(b => b.Total));
@@ -610,7 +611,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 ? null
                 : $"Changed in {range}:" + string.Concat(inBucket.Take(12).Select(c => $"{Environment.NewLine}  {c}"))
                   + (inBucket.Count > 12 ? $"{Environment.NewLine}  and {inBucket.Count - 12} more (see Changes)" : string.Empty);
-            return new ChartBar(label, segments, tooltip) { ChangeTooltip = changeTooltip };
+            return new ChartBar(label, segments, tooltip + $"{Environment.NewLine}Click for details", bucket.Start, bucket.End, range, isIncidentChart) { ChangeTooltip = changeTooltip };
         }));
 
         Replace(legend, categories

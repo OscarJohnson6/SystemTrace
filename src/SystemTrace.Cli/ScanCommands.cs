@@ -19,8 +19,8 @@ internal static class ScanCommands
 
         var path = historyPath ?? HistoryStore.DefaultPath;
         Console.WriteLine(noDumps
-            ? "Scanning drivers, programs, updates, services and startup entries..."
-            : "Scanning drivers, programs, updates, services and startup entries, and analyzing new crash dumps at the same time...");
+            ? "Scanning drivers, programs, services and startup entries..."
+            : "Scanning drivers, programs, services and startup entries, and analyzing new crash dumps at the same time...");
 
         // Both parts report from their own threads; Console.WriteLine is safe to call from either.
         var inventory = new Progress<InventoryProgress>(p => Console.WriteLine($"  [inventory] {p.Step}"));
@@ -88,13 +88,13 @@ internal static class ScanCommands
         {
             WriteDifferences(comparison.Previous, comparison.Differences);
             Console.WriteLine();
-            Console.WriteLine("List one category with --category drivers|programs|updates|services|startup.");
+            Console.WriteLine("List one category with --category drivers|programs|services|startup.");
             return 0;
         }
 
         if (ParseCategory(category) is not { } chosen)
         {
-            await Console.Error.WriteLineAsync("Unknown category. Use drivers, programs, updates, services or startup.");
+            await Console.Error.WriteLineAsync("Unknown category. Use drivers, programs, services or startup.");
             return 2;
         }
 

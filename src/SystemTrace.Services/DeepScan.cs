@@ -102,7 +102,8 @@ public static class DeepScan
             return new InventoryComparison(entries[index], snapshot, null, []);
         }
 
-        var skip = snapshot.Unreadable.Concat(previous.Unreadable).ToHashSet();
+        // Windows updates were collected by early scans only; comparing them with later scans would show them all removed.
+        var skip = snapshot.Unreadable.Concat(previous.Unreadable).Append(InventoryCategory.WindowsUpdate).ToHashSet();
         return new InventoryComparison(entries[index], snapshot, previousEntry, InventoryDiff.Compare(previous, snapshot, skip));
     }
 

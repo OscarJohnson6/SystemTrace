@@ -76,7 +76,9 @@ public sealed record ChartSegment(double Height, IBrush Brush);
 
 /// <param name="Label">Axis label; empty for bars between labels, so they don't overlap.</param>
 /// <param name="Segments">Top to bottom, as a vertical StackPanel draws them.</param>
-public sealed record ChartBar(string Label, IReadOnlyList<ChartSegment> Segments, string Tooltip)
+/// <param name="Start">The period this bar covers, so clicking it can list exactly what it counts.</param>
+/// <param name="IsIncidentChart">True on the crash chart, false on the other-errors chart.</param>
+public sealed record ChartBar(string Label, IReadOnlyList<ChartSegment> Segments, string Tooltip, DateTimeOffset Start, DateTimeOffset End, string Range, bool IsIncidentChart)
 {
     /// <summary>Labeled bars get a faint vertical guide line, so a bar can be traced down to its date.</summary>
     public bool HasLabel => Label.Length > 0;
@@ -101,3 +103,9 @@ public sealed record ChangeItem(string When, string Type, string Name, string? D
 
     public string OthersLabel => $"and {Others.Count} more";
 }
+
+/// <param name="Count">How many times; empty for a change marker.</param>
+/// <param name="What">The kind and subject, e.g. "Hardware error: PCI Express Root Port (DEV_1234)".</param>
+/// <param name="Source">Where it was logged, e.g. "WHEA-Logger 17", so it can be found in Event Viewer.</param>
+/// <param name="When">The time, or the first and last time for a repeated event.</param>
+public sealed record BarDetailRow(string Count, string What, string Source, string When);

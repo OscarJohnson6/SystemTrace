@@ -31,7 +31,7 @@ rather than guessed.
 >   WinDbg or the SDK debugger is installed. Symbols come from Microsoft's symbol server unless `--no-symbol-server`.
 > - `systemtrace changes [--since 90d] [--all]`: Windows updates, drivers, services and programs installed or removed,
 >   from the Windows logs (often months back). Drivers that register on every launch are counted, not repeated.
-> - `systemtrace scan`: deep scan. Saves a dated inventory of drivers (with versions), programs, Windows updates, services
+> - `systemtrace scan`: deep scan. Saves a dated inventory of drivers (with versions), programs, services
 >   and startup entries, and analyzes new crash dumps at the same time. `systemtrace inventory [id]` shows what changed.
 > - `systemtrace recording <id> -o file.json`: export one recording with every sample, per-metric statistics, the
 >   hardware and anything Windows logged meanwhile.
@@ -85,6 +85,15 @@ session, exports any of them as JSON, and a crash with a recording before it get
 this crash" button. From the CLI: `systemtrace recording [id]`. All text can be selected and
 copied. It uses the same history database as the CLI; add `-- --history-db test.db` to try things on a scratch copy.
 
+## Sharing it: a standalone .exe
+
+```powershell
+./scripts/publish.ps1
+```
+
+Writes `artifacts/SystemTrace-<version>-win-x64.zip` with `SystemTrace.exe` (the app) and `systemtrace-cli.exe` (the
+command line). Each is one self-contained file: the other PC doesn't need .NET or anything else installed. They aren't
+code-signed yet, so Windows SmartScreen asks first ("More info", then "Run anyway").
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 
 Publish a self-contained single file on your development machine; the Pi does not need .NET installed.

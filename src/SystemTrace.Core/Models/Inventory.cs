@@ -8,7 +8,7 @@ public enum InventoryCategory
     /// <summary>Installed programs, as listed in Windows' "Installed apps".</summary>
     Program,
 
-    /// <summary>Installed Windows updates (KB numbers).</summary>
+    /// <summary>Installed Windows updates (KB numbers). No longer collected: Windows lists only a few here; see the Changes timeline.</summary>
     WindowsUpdate,
 
     /// <summary>Windows services (background programs), not including drivers.</summary>
@@ -38,6 +38,9 @@ public sealed record InventoryItem(
     /// <summary>Published by Microsoft: part of Windows, updated by Windows Update along with everything else.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsMicrosoft => Publisher?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Size on disk: a driver's file, or the size a program reports for itself (often missing or approximate).</summary>
+    public long? SizeBytes { get; init; }
 }
 
 /// <summary>
