@@ -119,7 +119,7 @@ internal static class ScanCommands
     {
         if (previous is null)
         {
-            Console.WriteLine("This is the first scan. The next one will show what changed since.");
+            Console.WriteLine("This is the first scan, so there's nothing to compare yet. Scan again later (for example after installing or updating something) to see what changed.");
             return;
         }
 
@@ -145,7 +145,8 @@ internal static class ScanCommands
     }
 
     private static string Counts(InventorySnapshot snapshot) =>
-        string.Join(", ", snapshot.Items.GroupBy(i => i.Category).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Plural(g.Key)}"));
+        string.Join(", ", snapshot.Items.GroupBy(i => i.Category).OrderBy(g => g.Key).Select(g =>
+            $"{g.Count()} {Plural(g.Key)}" + (g.Any(i => i.State is not null) ? $" ({g.Count(i => i.State == "Running")} running)" : string.Empty)));
 
     private static InventoryCategory? ParseCategory(string text) => text.ToLowerInvariant() switch
     {

@@ -47,6 +47,20 @@ public class InventoryDiffTests
         Assert.Equal("Auto → Disabled", InventoryDiff.Describe(difference));
     }
 
+    [Fact]
+    public void PerUserServiceSuffixesAndRandomDriverFileNamesArentChanges()
+    {
+        // After a reboot: per-user services get a new random suffix, and CPU-Z's driver a new random file name.
+        var older = Scan(
+            new InventoryItem(InventoryCategory.Service, "CaptureService_3fa7bd5", "CaptureService_3fa7bd5", null, "Microsoft", null, "svchost.exe -k LocalService", "Manual", "Stopped"),
+            new InventoryItem(InventoryCategory.Driver, "cpuz160", "cpuz160", null, null, null, @"C:\ProgramData\CPUID Software\sdk\DQqZmQb715", "Manual", "Running"));
+        var newer = Scan(
+            new InventoryItem(InventoryCategory.Service, "CaptureService_8c21e04", "CaptureService_8c21e04", null, "Microsoft", null, "svchost.exe -k LocalService", "Manual", "Stopped"),
+            new InventoryItem(InventoryCategory.Driver, "cpuz160", "cpuz160", null, null, null, @"C:\ProgramData\CPUID Software\sdk\Rhjql4i6", "Manual", "Running"));
+
+        Assert.Empty(InventoryDiff.Compare(older, newer));
+    }
+
     private static InventorySnapshot Scan(params InventoryItem[] items) => new(Then, "Windows 11", items, []);
 
     private static InventoryItem Driver(string name, string version, string start, string state) =>

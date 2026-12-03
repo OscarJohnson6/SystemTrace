@@ -712,7 +712,7 @@
               <!-- Everything in the scan, one category at a time, with a filter. -->
               <Border Classes="card" IsVisible="{Binding HasScans}">
                 <StackPanel Spacing="8">
-                  <Grid ColumnDefinitions="Auto,12,*,12,Auto">
+                  <Grid ColumnDefinitions="Auto,12,*,12,Auto,12,Auto">
                     <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" MinWidth="170">
                       <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:CategoryOption">
@@ -721,14 +721,26 @@
                       </ComboBox.ItemTemplate>
                     </ComboBox>
                     <TextBox Grid.Column="2" Text="{Binding Filter}" PlaceholderText="Filter by name, publisher or file, e.g. ASUS or IOMap" />
-                    <CheckBox Grid.Column="4" Content="Hide Microsoft's own" IsChecked="{Binding HideMicrosoft}" />
+                    <CheckBox Grid.Column="4" Content="Running only" IsChecked="{Binding RunningOnly}" IsVisible="{Binding CategoryHasState}"
+                              ToolTip.Tip="Most installed drivers and services are stopped, which is normal; uncheck to see them all." />
+                    <CheckBox Grid.Column="6" Content="Hide Microsoft's own" IsChecked="{Binding HideMicrosoft}" />
                   </Grid>
-                  <TextBlock Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" />
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" TextWrapping="Wrap" />
                   <ItemsControl ItemsSource="{Binding Items}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:InventoryRow">
                         <StackPanel Margin="0,3">
-                          <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                          <!-- The state as a small tag in front of the name, so running versus stopped is clear at a glance. -->
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Border CornerRadius="3" Padding="5,0" Background="#00B294" IsVisible="{Binding IsRunning}" VerticalAlignment="Center">
+                              <TextBlock Text="Running" FontSize="11" Foreground="White" />
+                            </Border>
+                            <Border CornerRadius="3" Padding="5,0" BorderBrush="{DynamicResource MutedBrush}" BorderThickness="1"
+                                    IsVisible="{Binding IsNotRunning}" VerticalAlignment="Center">
+                              <TextBlock Classes="muted" Text="{Binding State}" FontSize="11" />
+                            </Border>
+                            <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                          </StackPanel>
                           <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Facts}" TextWrapping="Wrap" />
                         </StackPanel>
                       </DataTemplate>

@@ -1,9 +1,10 @@
+using System.Text.RegularExpressions;
 using SystemTrace.Core.Models;
 
 namespace SystemTrace.Core.Analysis;
 
 /// <summary>What changed between two inventory scans. Pure, so it is tested with made-up scans.</summary>
-public static class InventoryDiff
+public static partial class InventoryDiff
 {
     /// <summary>
     /// Items are matched by category and key (ignoring case). A matched item counts as changed when its version,
@@ -16,7 +17,7 @@ public static class InventoryDiff
     /// <returns>Removed, then changed, then added; by category and name within each.</returns>
     public static IReadOnlyList<InventoryDifference> Compare(InventorySnapshot older, InventorySnapshot newer, IReadOnlySet<InventoryCategory>? skip = null)
     {
-        static (InventoryCategory, string) Id(InventoryItem i) => (i.Category, i.Key.ToUpperInvariant());
+        static (InventoryCategory, string) Id(InventoryItem i) => (i.Category, StableKey(i).ToUpperInvariant());
 
         bool Included(InventoryItem i) => skip is null || !skip.Contains(i.Category);
         var before = older.Items.Where(Included).GroupBy(Id).ToDictionary(g => g.Key, g => g.First());
@@ -55,7 +56,7 @@ public static class InventoryDiff
             parts.Add($"{old.Setting ?? "unknown"} → {now.Setting ?? "unknown"}");
         }
 
-        if (!Same(old.Path, now.Path))
+        if (!Same(ComparablePath(old), ComparablePath(now)))
         {
             parts.Add($"file {old.Path ?? "unknown"} → {now.Path ?? "unknown"}");
         }
@@ -64,7 +65,22 @@ public static class InventoryDiff
     }
 
     private static bool Differs(InventoryItem a, InventoryItem b) =>
-        !Same(a.Version, b.Version) || !Same(a.Setting, b.Setting) || !Same(a.Path, b.Path);
+        !Same(a.Version, b.Version) || !Same(a.Setting, b.Setting) || !Same(ComparablePath(a), ComparablePath(b));
+
+    /// <summary>
+    /// The key that stays the same across sign-ins. Windows runs some services once per signed-in user, as copies named
+    /// with a random suffix ("CaptureService_3fa7bd5") that changes at every sign-in; without this, every reboot would
+    /// look like dozens of services removed and added.
+    /// </summary>
+    public static string StableKey(InventoryItem item) =>
+        item.Category == InventoryCategory.Service ? PerUserServiceSuffix().Replace(item.Key, string.Empty) : item.Key;
+
+    // Some tools (CPU-Z) load their driver from a randomly named file each run; for drivers only the folder is compared.
+    private static string? ComparablePath(InventoryItem item) =>
+        item.Category == InventoryCategory.Driver && item.Path is { } path ? Path.GetDirectoryName(path) : item.Path;
+
+    [GeneratedRegex("_[0-9a-f]{4,8}$", RegexOptions.IgnoreCase)]
+    private static partial Regex PerUserServiceSuffix();
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

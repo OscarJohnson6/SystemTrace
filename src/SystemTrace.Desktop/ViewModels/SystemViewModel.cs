@@ -18,8 +18,14 @@ public sealed record DifferenceItem(string Kind, string Category, string Name, s
     public bool HasWhat => What.Length > 0;
 }
 
-/// <param name="Facts">Version, publisher, date, setting and state, whichever are known.</param>
-public sealed record InventoryRow(string Name, string Facts, bool IsMicrosoft);
+/// <param name="State">"Running" or "Stopped" for drivers and services; null for other categories.</param>
+/// <param name="Facts">Version, publisher, date, start mode and file, whichever are known.</param>
+public sealed record InventoryRow(string Name, string? State, string Facts, bool IsMicrosoft)
+{
+    public bool IsRunning => State == "Running";
+
+    public bool IsNotRunning => State is not null && !IsRunning;
+}
 
 public sealed record CategoryOption(InventoryCategory Category, string Label);
 
@@ -106,11 +112,27 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         }
     }
 
-    partial void OnSelectedCategoryChanged(CategoryOption? value) => ShowItems();
+    partial void OnSelectedCategoryChanged(CategoryOption? value)
+    {
+        OnPropertyChanged(nameof(CategoryHasState));
+        ShowItems();
+    }
 
     partial void OnFilterChanged(string value) => ShowItems();
 
     partial void OnHideMicrosoftChanged(bool value) => ShowItems();
+
+    partial void OnRunningOnlyChanged(bool value) => ShowItems();
+
+    /// <summary>
+    /// Drivers and services: show only those running. Windows ships drivers for hardware this PC doesn't have, and
+    /// many services start only when needed, so most installed ones are stopped, which is normal.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool RunningOnly { get; set; } = true;
+
+    /// <summary>The category shown has a running state (drivers and services), so the running filter applies.</summary>
+    public bool CategoryHasState => SelectedCategory?.Category is InventoryCategory.Driver or InventoryCategory.Service;
 
     public async Task LoadScansAsync()
     {
@@ -205,7 +227,12 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
 
         var snapshot = comparison.Snapshot;
         Heading = $"Scan #{comparison.Entry.Id}, {Format(snapshot.TakenAt)}";
-        Summary = string.Join(", ", Categories.Select(c => $"{snapshot.Items.Count(i => i.Category == c.Category)} {c.Label.ToLowerInvariant()}"))
+        Summary = string.Join(", ", Categories.Select(c =>
+            {
+                var items = snapshot.Items.Where(i => i.Category == c.Category).ToList();
+                var running = items.Count(i => i.State == "Running");
+                return $"{items.Count} {c.Label.ToLowerInvariant()}" + (items.Any(i => i.State is not null) ? $" ({running} running)" : string.Empty);
+            }))
             + (snapshot.WindowsVersion is null ? string.Empty : $"{Environment.NewLine}{snapshot.WindowsVersion}")
             + string.Concat(snapshot.Problems.Select(p => $"{Environment.NewLine}{p}"));
 
@@ -219,7 +246,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         }
 
         DifferencesSummary = comparison.Previous is not { } previous
-            ? "This is the first scan. The next one will show what changed since."
+            ? "This is the first scan, so there's nothing to compare yet. Scan again later, for example after installing or updating something, and this will list what was added, removed or changed."
             : (comparison.Differences.Count == 0
                 ? $"Nothing changed since scan #{previous.Id} ({Format(previous.TakenAt)})."
                 : $"Since scan #{previous.Id} ({Format(previous.TakenAt)}):")
@@ -240,6 +267,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         var all = _shown.Snapshot.Items.Where(i => i.Category == category.Category).ToList();
         var shown = all
             .Where(i => !HideMicrosoft || !i.IsMicrosoft)
+            .Where(i => !RunningOnly || i.State is null || i.State == "Running")
             .Where(i => Filter.Length == 0
                 || i.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)
                 || i.Publisher?.Contains(Filter, StringComparison.OrdinalIgnoreCase) == true
@@ -254,14 +282,27 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
                 item.Version,
                 item.Publisher,
                 item.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                item.Setting,
-                item.State,
+                item.Setting is null ? null : $"start: {item.Setting}",
                 item.Path,
             }.OfType<string>();
-            Items.Add(new InventoryRow(item.Name, string.Join("  ·  ", facts), item.IsMicrosoft));
+            Items.Add(new InventoryRow(item.Name, item.State, string.Join("  ·  ", facts), item.IsMicrosoft));
         }
 
-        ItemsSummary = $"Showing {shown.Count} of {all.Count}" + (HideMicrosoft ? " (Microsoft's own hidden)" : string.Empty) + ".";
+        var hidden = new List<string>();
+        if (HideMicrosoft)
+        {
+            hidden.Add("Microsoft's own");
+        }
+
+        if (RunningOnly && CategoryHasState)
+        {
+            hidden.Add("stopped ones");
+        }
+
+        ItemsSummary = $"Showing {shown.Count} of {all.Count}" + (hidden.Count == 0 ? "." : $" ({string.Join(" and ", hidden)} hidden).")
+            + (CategoryHasState
+                ? " Stopped is normal: Windows ships drivers for hardware this PC doesn't have, and many services only start when needed."
+                : string.Empty);
     }
 
     private static string Format(DateTimeOffset time) =>

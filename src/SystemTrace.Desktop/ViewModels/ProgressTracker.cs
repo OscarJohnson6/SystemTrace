@@ -87,7 +87,7 @@ public sealed partial class ProgressTracker(double defaultSecondsPerItem) : Obse
         if (_total == 0)
         {
             Percent = 0;
-            Remaining = string.Create(CultureInfo.InvariantCulture, $"{_sinceStart.Elapsed.TotalSeconds:0} s so far");
+            Remaining = $"{Format(_sinceStart.Elapsed.TotalSeconds)} elapsed";
             return;
         }
 
@@ -96,15 +96,18 @@ public sealed partial class ProgressTracker(double defaultSecondsPerItem) : Obse
         Percent = Math.Min(100, (_done + (_done < _total ? within : 0)) / _total * 100);
 
         var left = (perItem * (_total - _done)) - _sinceItem.Elapsed.TotalSeconds;
-        Remaining = _done >= _total
-            ? "finishing..."
+        // The estimate can jump as real timings replace the guess; the elapsed time beside it always moves forward,
+        // which shows the work is still going.
+        var estimate = _done >= _total
+            ? "finishing"
             : left > 1
-                ? string.Create(CultureInfo.InvariantCulture, $"about {Format(left)} left (estimate)")
-                : "taking longer than estimated...";
+                ? $"about {Format(left)} left (estimate)"
+                : "taking longer than estimated";
+        Remaining = $"{Format(_sinceStart.Elapsed.TotalSeconds)} elapsed  ·  {estimate}";
     }
 
     private static string Format(double seconds) =>
         seconds >= 90
-            ? string.Create(CultureInfo.InvariantCulture, $"{seconds / 60:0} min {seconds % 60:00} s")
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)(seconds / 60)} min {(int)(seconds % 60):00} s")
             : string.Create(CultureInfo.InvariantCulture, $"{seconds:0} s");
 }
