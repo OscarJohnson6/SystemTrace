@@ -39,4 +39,37 @@ internal static class CounterMath
 
     /// <summary>"% Idle Time" can exceed 100 or dip below 0 from rounding between readings; active time is clamped to 0–100.</summary>
     public static double ActivePercent(double idlePercent) => Math.Clamp(100 - idlePercent, 0, 100);
+
+    /// <summary>"Process" instances are named "chrome", "chrome#1", "chrome#2"...; the program is the part before '#'.</summary>
+    public static string ProcessName(string instanceName)
+    {
+        var hash = instanceName.IndexOf('#', StringComparison.Ordinal);
+        return hash < 0 ? instanceName : instanceName[..hash];
+    }
+
+    /// <summary>"pid_1234_luid_0x0_0xD2E6_phys_0_eng_0_engtype_3D" → 1234; null for instances without a process ID.</summary>
+    public static int? ProcessId(string instanceName)
+    {
+        if (!instanceName.StartsWith("pid_", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var end = instanceName.IndexOf('_', 4);
+        var digits = end < 0 ? instanceName[4..] : instanceName[4..end];
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ? pid : null;
+    }
+
+    /// <summary>
+    /// A process's GPU utilization as Task Manager shows it: its engines added up per engine type, then the busiest type.
+    /// </summary>
+    /// <returns>Process ID → utilization (0–100).</returns>
+    public static Dictionary<int, double> GpuByProcess(IReadOnlyDictionary<string, double> utilizationByInstance) =>
+        utilizationByInstance
+            .Select(kv => (Pid: ProcessId(kv.Key), Type: EngineType(kv.Key), kv.Value))
+            .Where(x => x.Pid is not null && x.Type is not null)
+            .GroupBy(x => (x.Pid!.Value, Type: x.Type!.ToUpperInvariant()))
+            .Select(g => (Pid: g.Key.Value, Utilization: g.Sum(x => x.Value)))
+            .GroupBy(x => x.Pid)
+            .ToDictionary(g => g.Key, g => Math.Min(100, g.Max(x => x.Utilization)));
 }

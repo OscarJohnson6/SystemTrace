@@ -655,6 +655,29 @@
                   </ItemsControl>
                 </StackPanel>
               </Border>
+
+              <!-- Which programs used what: sortable, so "which used the most GPU" is one click. -->
+              <Border Classes="card" IsVisible="{Binding HasData}">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="heading" Text="Programs" Margin="0" />
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding ProcessesNote}" TextWrapping="Wrap" />
+                  <DataGrid ItemsSource="{Binding Processes}" IsVisible="{Binding HasProcesses}" IsReadOnly="True" CanUserSortColumns="True"
+                            CanUserResizeColumns="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column" MaxHeight="460"
+                            ClipboardCopyMode="IncludeHeader" SelectionMode="Extended">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="Program" Binding="{Binding Name}" Width="2*" />
+                      <DataGridTextColumn Header="Avg CPU" Binding="{Binding AverageCpuText}" SortMemberPath="AverageCpu" Width="*" />
+                      <DataGridTextColumn Header="Peak CPU" Binding="{Binding PeakCpuText}" SortMemberPath="PeakCpu" Width="*" />
+                      <DataGridTextColumn Header="CPU peak at" Binding="{Binding PeakCpuAt}" Width="*" />
+                      <DataGridTextColumn Header="Peak memory" Binding="{Binding PeakMemoryText}" SortMemberPath="PeakMemory" Width="*" />
+                      <DataGridTextColumn Header="Avg disk" Binding="{Binding AverageDiskText}" SortMemberPath="AverageDisk" Width="*" />
+                      <DataGridTextColumn Header="Avg GPU" Binding="{Binding AverageGpuText}" SortMemberPath="AverageGpu" Width="*" />
+                      <DataGridTextColumn Header="Peak GPU" Binding="{Binding PeakGpuText}" SortMemberPath="PeakGpu" Width="*" />
+                      <DataGridTextColumn Header="Peak VRAM" Binding="{Binding PeakVramText}" SortMemberPath="PeakVram" Width="*" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </ScrollViewer>
         </Grid>

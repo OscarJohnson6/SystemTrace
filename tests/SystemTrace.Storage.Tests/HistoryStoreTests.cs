@@ -229,6 +229,23 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void ProcessSamplesRoundTripAndArePrunedWithTheOtherSamples()
+    {
+        var usage = new ProcessUsage("llama-server", 2, 4.5, 800L * 1024 * 1024, 12_000) { GpuPercent = 95, GpuDedicatedBytes = 7L * 1024 * 1024 * 1024 };
+
+        using var store = HistoryStore.Open(DatabasePath);
+        var session = store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+        store.SaveProcessSamples(session, [new ProcessSample(Time, [usage]), new ProcessSample(Time.AddHours(30), [usage])]);
+
+        var loaded = store.GetProcessSamples(Time, Time.AddHours(31));
+        Assert.Equal(2, loaded.Count);
+        Assert.Equal(usage, loaded[0].Processes[0]);
+
+        store.PruneSamples(Time.AddHours(1));
+        Assert.Single(store.GetProcessSamples(Time, Time.AddHours(31)));
+    }
+
+    [Fact]
     public void ChangeRoundTrips()
     {
         var change = new DiagnosticEvent("Service Control Manager", "System", 7045, Time, EventSeverity.Information, EventKind.SystemChange)

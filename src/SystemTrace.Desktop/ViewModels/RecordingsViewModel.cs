@@ -35,7 +35,11 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
         if (PlatformServices.CreateMetricSource() is { } probe)
         {
             probe.Dispose();
-            _recorder = new Recorder(historyPath, () => PlatformServices.CreateMetricSource()!, new Progress<RecorderStatus>(ShowRecorderStatus));
+            _recorder = new Recorder(
+                historyPath,
+                () => PlatformServices.CreateMetricSource()!,
+                new Progress<RecorderStatus>(ShowRecorderStatus),
+                createProcessSource: PlatformServices.CreateProcessSource);
             CanRecord = true;
             RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second and keeps the last "
                 + $"{Recorder.Retention.TotalHours:0} hours, so the minutes before a crash or freeze can be examined afterwards.";
@@ -271,10 +275,11 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
 
     public async Task ShowSessionAsync(RecordingSession session)
     {
-        var (samples, hardware) = await Task.Run(() =>
+        var (samples, hardware, processes) = await Task.Run(() =>
         {
             using var store = HistoryStore.Open(historyPath);
-            return (store.GetSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue), RecordingExporter.HardwareAt(store, session.StartedAt));
+            var to = session.StoppedAt ?? DateTimeOffset.MaxValue;
+            return (store.GetSamples(session.StartedAt, to), RecordingExporter.HardwareAt(store, session.StartedAt), store.GetProcessSamples(session.StartedAt, to));
         });
 
         _shown = RecordingExportRequest.ForSession(session);
@@ -286,19 +291,21 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
             : $"{samples.Count} samples, one every {session.Interval.TotalSeconds:0} s."
               + (session.StoppedAt is null ? " This recording ended without stopping, as it would if the PC crashed or lost power." : string.Empty);
         Show(samples, session.Interval, hardware);
+        ShowProcesses(processes);
     }
 
     /// <summary>Shows the minutes recorded before a crash Windows detected at <paramref name="detectedAt"/>.</summary>
     public async Task ShowCrashAsync(DateTimeOffset detectedAt, string crashDescription)
     {
-        var (context, interval, hardware) = await Task.Run(() =>
+        var (context, interval, hardware, processes) = await Task.Run(() =>
         {
             using var store = HistoryStore.Open(historyPath);
             var (from, to) = CrashContext.QueryRange(detectedAt);
             var sessions = store.GetRecordingSessions();
             var found = CrashContext.Find(detectedAt, store.GetSamples(from, to), sessions);
             var session = found is null ? null : sessions.LastOrDefault(s => s.StartedAt <= found.LastSampleAt);
-            return (found, session?.Interval ?? TimeSpan.FromSeconds(1), RecordingExporter.HardwareAt(store, from));
+            var processes = found is null ? [] : store.GetProcessSamples(found.Samples[0].Timestamp, found.LastSampleAt);
+            return (found, session?.Interval ?? TimeSpan.FromSeconds(1), RecordingExporter.HardwareAt(store, from), processes);
         });
 
         _showingCrash = true;
@@ -313,6 +320,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
         {
             Subheading = "Nothing was recorded in the hour before this incident.";
             Show([], interval, hardware);
+            ShowProcesses([]);
             return;
         }
 
@@ -322,6 +330,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
                 ? "The recording ended without stopping, consistent with the PC going down; up to 10 seconds before that may not have been saved."
                 : "The recording was stopped normally before the incident, so these samples may not show the moments leading up to it.");
         Show(context.Samples, interval, hardware);
+        ShowProcesses(processes);
     }
 
     private void Show(IReadOnlyList<MetricSample> samples, TimeSpan interval, ConfigurationSnapshot? hardware)
@@ -370,4 +379,75 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
         span.TotalHours >= 1 ? string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalHours} h {span.Minutes} min")
         : span.TotalMinutes >= 1 ? string.Create(CultureInfo.InvariantCulture, $"{span.Minutes} min {span.Seconds} s")
         : string.Create(CultureInfo.InvariantCulture, $"{span.Seconds} s");
+
+    // ---- Programs ----
+
+    /// <summary>Which programs used the CPU, memory, disk and GPU during what's shown, busiest first.</summary>
+    public ObservableCollection<ProcessRow> Processes { get; } = [];
+
+    [ObservableProperty]
+    public partial bool HasProcesses { get; set; }
+
+    [ObservableProperty]
+    public partial string ProcessesNote { get; set; } = string.Empty;
+
+    private void ShowProcesses(List<ProcessSample> samples)
+    {
+        Processes.Clear();
+        foreach (var p in ProcessAnalysis.Summarize(samples))
+        {
+            Processes.Add(new ProcessRow(
+                p.Name,
+                p.AverageCpuPercent,
+                p.PeakCpuPercent,
+                p.PeakCpuAt.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                p.PeakPrivateBytes,
+                p.AverageDiskBytesPerSecond,
+                p.AverageGpuPercent,
+                p.PeakGpuPercent,
+                p.PeakGpuDedicatedBytes));
+        }
+
+        HasProcesses = Processes.Count > 0;
+        ProcessesNote = HasProcesses
+            ? string.Create(CultureInfo.InvariantCulture, $"{samples.Count} readings, one every {Recorder.ProcessInterval.TotalSeconds:0} s. ")
+              + "CPU is a share of the whole processor, as in Task Manager. Averages count 0 for readings where a program wasn't among the busiest. Click a header to sort."
+            : "No per-program readings for this recording. Recordings made before this feature (or on a platform without it) only have the totals above.";
+    }
+}
+
+/// <summary>One program in a recording: typed values for sorting, text for display.</summary>
+public sealed record ProcessRow(
+    string Name,
+    double AverageCpu,
+    double PeakCpu,
+    string PeakCpuAt,
+    long PeakMemory,
+    double AverageDisk,
+    double? AverageGpu,
+    double? PeakGpu,
+    long? PeakVram)
+{
+    public string AverageCpuText => Percent(AverageCpu);
+
+    public string PeakCpuText => Percent(PeakCpu);
+
+    public string PeakMemoryText => Bytes(PeakMemory);
+
+    public string AverageDiskText => AverageDisk < 1024 ? "0" : $"{Bytes((long)AverageDisk)}/s";
+
+    public string AverageGpuText => AverageGpu is { } gpu ? Percent(gpu) : string.Empty;
+
+    public string PeakGpuText => PeakGpu is { } gpu ? Percent(gpu) : string.Empty;
+
+    public string PeakVramText => PeakVram is { } vram && vram > 0 ? Bytes(vram) : string.Empty;
+
+    private static string Percent(double value) => string.Create(CultureInfo.InvariantCulture, $"{value:0.0}%");
+
+    private static string Bytes(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024 * 1024):0.00} GB"),
+        >= 1024L * 1024 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0} MB"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0:0} KB"),
+    };
 }

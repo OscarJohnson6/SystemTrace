@@ -126,6 +126,17 @@ public sealed class HistoryStore : IDisposable
             json TEXT NOT NULL
         );
         """,
+
+        // 7: the busiest programs during a recording, every few seconds; one JSON list per sample.
+        """
+        CREATE TABLE process_samples (
+            session_id INTEGER NOT NULL REFERENCES recording_sessions (id),
+            utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            json TEXT NOT NULL
+        );
+        CREATE INDEX process_samples_by_time ON process_samples (utc_ticks);
+        """,
     ];
 
     private static readonly string[] EventParameterNames =
@@ -665,12 +676,56 @@ public sealed class HistoryStore : IDisposable
     public int PruneSamples(DateTimeOffset olderThan)
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = "DELETE FROM samples WHERE utc_ticks < $cutoff";
+        command.CommandText = "DELETE FROM samples WHERE utc_ticks < $cutoff; DELETE FROM process_samples WHERE utc_ticks < $cutoff";
         command.Parameters.AddWithValue("$cutoff", olderThan.UtcTicks);
         return command.ExecuteNonQuery();
     }
 
     public long CountSamples() => Scalar("SELECT COUNT(*) FROM samples");
+
+    public void SaveProcessSamples(long sessionId, IReadOnlyCollection<ProcessSample> samples)
+    {
+        if (samples.Count == 0)
+        {
+            return;
+        }
+
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.CommandText = "INSERT INTO process_samples (session_id, utc_ticks, offset_minutes, json) VALUES ($session, $ticks, $offset, $json)";
+        var session = command.Parameters.Add("$session", SqliteType.Integer);
+        var ticks = command.Parameters.Add("$ticks", SqliteType.Integer);
+        var offset = command.Parameters.Add("$offset", SqliteType.Integer);
+        var json = command.Parameters.Add("$json", SqliteType.Text);
+        foreach (var sample in samples)
+        {
+            session.Value = sessionId;
+            ticks.Value = sample.Timestamp.UtcTicks;
+            offset.Value = (int)sample.Timestamp.Offset.TotalMinutes;
+            json.Value = JsonSerializer.Serialize(sample.Processes, JsonOptions);
+            command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>Process samples taken between two times (inclusive), oldest first.</summary>
+    public List<ProcessSample> GetProcessSamples(DateTimeOffset from, DateTimeOffset to)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT utc_ticks, offset_minutes, json FROM process_samples WHERE utc_ticks >= $from AND utc_ticks <= $to ORDER BY utc_ticks";
+        command.Parameters.AddWithValue("$from", from.UtcTicks);
+        command.Parameters.AddWithValue("$to", to.UtcTicks);
+        using var reader = command.ExecuteReader();
+        var result = new List<ProcessSample>();
+        while (reader.Read())
+        {
+            var processes = JsonSerializer.Deserialize<List<ProcessUsage>>(reader.GetString(2), JsonOptions) ?? [];
+            result.Add(new ProcessSample(ReadTime(reader, 0, 1), processes));
+        }
+
+        return result;
+    }
 
     /// <summary>The session's recorded sample count as stored, or -1 if the session doesn't exist in this database.</summary>
     public int GetSessionSampleCount(long sessionId)

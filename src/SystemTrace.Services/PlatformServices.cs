@@ -48,6 +48,10 @@ public static class PlatformServices
     public static IMetricSource? CreateMetricSource() =>
         OperatingSystem.IsWindows() ? new WindowsMetricSource() : null;
 
+    /// <returns>Null where per-program usage isn't implemented yet.</returns>
+    public static IProcessSource? CreateProcessSource() =>
+        OperatingSystem.IsWindows() ? new WindowsProcessSource() : null;
+
     /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>
         OperatingSystem.IsWindows() ? new WindowsEventLogProvider() : null;

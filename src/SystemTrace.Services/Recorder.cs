@@ -1,3 +1,4 @@
+using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Interfaces;
 using SystemTrace.Core.Models;
 using SystemTrace.Storage;
@@ -39,23 +40,30 @@ public sealed class Recorder : IDisposable
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(1);
     public static readonly TimeSpan DefaultSaveInterval = TimeSpan.FromSeconds(10);
 
+    /// <summary>How often the busiest programs are recorded. Reading every process costs more than the hardware counters.</summary>
+    public static readonly TimeSpan ProcessInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>Samples older than this are deleted, keeping the history's size bounded (about 25 MB per day of recording).</summary>
     public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
 
     private readonly string _historyPath;
     private readonly Func<IMetricSource> _createSource;
     private readonly IProgress<RecorderStatus>? _progress;
+    private readonly Func<IProcessSource?>? _createProcessSource;
     private CancellationTokenSource? _stop;
     private Task? _loop;
 
     /// <param name="createSource">Called on the recording thread at each start, so the source lives only while recording.</param>
+    /// <param name="createProcessSource">Per-program usage, sampled every <see cref="ProcessInterval"/>; null (or returning null) to skip it.</param>
     public Recorder(
         string historyPath,
         Func<IMetricSource> createSource,
         IProgress<RecorderStatus>? progress,
         TimeSpan? interval = null,
-        TimeSpan? saveInterval = null)
+        TimeSpan? saveInterval = null,
+        Func<IProcessSource?>? createProcessSource = null)
     {
+        _createProcessSource = createProcessSource;
         _historyPath = Path.GetFullPath(historyPath);
         _createSource = createSource;
         _progress = progress;
@@ -108,6 +116,7 @@ public sealed class Recorder : IDisposable
     {
         var startedAt = DateTimeOffset.Now;
         var buffer = new List<MetricSample>();
+        var processBuffer = new List<ProcessSample>();
         var count = 0;
         var verified = 0;
         IReadOnlyDictionary<string, double>? latest = null;
@@ -123,6 +132,9 @@ public sealed class Recorder : IDisposable
         {
             using var source = _createSource();
             source.Sample(); // Rate counters need a first reading to compare against.
+            using var processes = _createProcessSource?.Invoke();
+            processes?.Sample();
+            var lastProcessSample = startedAt;
 
             using var timer = new PeriodicTimer(Interval);
             var lastSave = startedAt;
@@ -133,10 +145,21 @@ public sealed class Recorder : IDisposable
                 buffer.Add(new MetricSample(now, latest));
                 count++;
 
+                if (processes is not null && now - lastProcessSample >= ProcessInterval)
+                {
+                    lastProcessSample = now;
+                    if (processes.Sample() is { } all)
+                    {
+                        processBuffer.Add(new ProcessSample(now, ProcessAnalysis.Busiest(all)));
+                    }
+                }
+
                 if (now - lastSave >= SaveInterval)
                 {
                     store.SaveSamples(session, buffer);
                     buffer.Clear();
+                    store.SaveProcessSamples(session, processBuffer);
+                    processBuffer.Clear();
                     store.PruneSamples(now - Retention);
                     lastSave = now;
                     savedAt = now;
@@ -162,6 +185,7 @@ public sealed class Recorder : IDisposable
             try
             {
                 store.SaveSamples(session, buffer);
+                store.SaveProcessSamples(session, processBuffer);
                 store.FinishRecordingSession(session, stoppedAt);
                 if (buffer.Count > 0)
                 {

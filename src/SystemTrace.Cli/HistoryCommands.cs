@@ -218,6 +218,22 @@ internal static class HistoryCommands
             Console.WriteLine($"  {m.Display.Label,-26} {Value(m.Min),9} {Value(m.Average),9} {Value(m.Max),9}  {m.MaxAt.LocalDateTime:HH:mm:ss}  {high}");
         }
 
+        var programs = ProcessAnalysis.Summarize(store.GetProcessSamples(session.StartedAt, session.StoppedAt ?? DateTimeOffset.MaxValue));
+        if (programs.Count > 0)
+        {
+            const double MiB = 1024.0 * 1024;
+            Console.WriteLine();
+            Console.WriteLine($"  Busiest programs (of {programs.Count}; CPU as a share of the whole processor):");
+            Console.WriteLine($"  {"Program",-30} {"Avg CPU",8} {"Peak CPU",9} {"Peak memory",12} {"Avg GPU",8} {"Peak VRAM",10}");
+            foreach (var p in programs.Take(12))
+            {
+                var gpu = p.AverageGpuPercent is { } g ? string.Create(CultureInfo.InvariantCulture, $"{g:0.0}%") : "-";
+                var vram = p.PeakGpuDedicatedBytes is { } v && v > 0 ? string.Create(CultureInfo.InvariantCulture, $"{v / MiB:0} MB") : "-";
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"  {p.Name,-30} {p.AverageCpuPercent,7:0.0}% {p.PeakCpuPercent,8:0.0}% {p.PeakPrivateBytes / MiB,9:0} MB {gpu,8} {vram,10}"));
+            }
+        }
+
         return 0;
     }
 

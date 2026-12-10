@@ -93,7 +93,10 @@ public static class RecordingExporter
         var events = store.GetEvents(request.From).Where(e => e.Timestamp <= eventsUntil).ToList();
         var notes = store.GetNotes().Where(n => n.At >= request.From && n.At <= lastSample).ToList();
 
-        var export = Build(request, samples, hardware, events, notes, DateTimeOffset.Now, ReportExporter.ToolVersion());
+        var export = Build(request, samples, hardware, events, notes, DateTimeOffset.Now, ReportExporter.ToolVersion()) with
+        {
+            Programs = ProcessAnalysis.Summarize(store.GetProcessSamples(request.From, request.To)),
+        };
         var json = ReportExporter.Serialize(export);
         if (redact)
         {
@@ -196,6 +199,7 @@ public static class RecordingExporter
         ["disk.N.latency_ms"] = "Average time per read or write on physical disk N.",
         ["secondsAtOrAboveHigh"] = "For percentages: how long the metric stayed at or above 90%.",
         ["events"] = "Everything SystemTrace collected from the Windows logs during the recording (and, if it ended without stopping, up to an hour after, when a crash is logged at the next boot).",
+        ["programs"] = "Each program's use over the recording, all its processes together, from readings every 5 seconds of the busiest programs. CPU percentages are shares of the whole processor (as Task Manager shows them). Averages count 0 for readings where the program wasn't among the busiest, so small averages are approximate. Memory is the private working set; GPU is the busiest engine type the program used.",
         ["crash.secondsBeforeDetection"] = "From the last sample until Windows recorded the crash after restarting. The failure itself happened in that gap.",
     };
 }
@@ -217,7 +221,11 @@ public sealed record RecordingExport(
     IReadOnlyList<DiagnosticEvent> Events,
     IReadOnlyList<UserNote> Notes,
     IReadOnlyList<string> Columns,
-    IReadOnlyList<ExportedSample> Samples);
+    IReadOnlyList<ExportedSample> Samples)
+{
+    /// <summary>Each program's CPU, memory, disk and GPU use over the recording, highest average CPU first.</summary>
+    public IReadOnlyList<ProcessSummary> Programs { get; init; } = [];
+}
 
 public sealed record ExportedSession(long Id, DateTimeOffset StartedAt, DateTimeOffset? StoppedAt, bool StoppedCleanly, double IntervalSeconds);
 

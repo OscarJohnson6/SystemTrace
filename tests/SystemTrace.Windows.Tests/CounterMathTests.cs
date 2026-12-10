@@ -4,6 +4,34 @@ namespace SystemTrace.Windows.Tests;
 
 public class CounterMathTests
 {
+    [Theory]
+    [InlineData("chrome", "chrome")]
+    [InlineData("chrome#12", "chrome")]
+    [InlineData("Microsoft.CodeAnalysis.LanguageServer", "Microsoft.CodeAnalysis.LanguageServer")]
+    public void ProcessInstancesGroupUnderTheirProgram(string instance, string program)
+    {
+        Assert.Equal(program, CounterMath.ProcessName(instance));
+    }
+
+    [Fact]
+    public void ProcessGpuIsTheBusiestEngineTypeAfterAddingItsEnginesOfThatType()
+    {
+        var instances = new Dictionary<string, double>
+        {
+            ["pid_200_luid_0x0_0xD2E6_phys_0_eng_0_engtype_3D"] = 25,
+            ["pid_200_luid_0x0_0xD2E6_phys_0_eng_1_engtype_3D"] = 10,
+            ["pid_200_luid_0x0_0xD2E6_phys_0_eng_3_engtype_VideoDecode"] = 30,
+            ["pid_300_luid_0x0_0xD2E6_phys_0_eng_1_engtype_Copy"] = 5,
+        };
+
+        var byProcess = CounterMath.GpuByProcess(instances);
+
+        Assert.Equal(35, byProcess[200]); // 3D: 25 + 10, busier than VideoDecode's 30.
+        Assert.Equal(5, byProcess[300]);
+        Assert.Equal(200, CounterMath.ProcessId("pid_200_luid_0x0_0xD2E6_phys_0"));
+        Assert.Null(CounterMath.ProcessId("_Total"));
+    }
+
     [Fact]
     public void GpuUtilizationAddsUpProcessesPerEngineTypeAndReportsTheBusiestType()
     {
