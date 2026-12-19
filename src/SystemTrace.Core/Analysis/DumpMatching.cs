@@ -28,7 +28,7 @@ public static class DumpMatching
         bool InPeriod(DateTimeOffset time) => (since is null || time >= since) && (until is null || time <= until);
 
         var onDisk = files
-            .Select(f => new DumpEntry(f.Modified, Path.GetFileName(f.Path), f.Path, f.SizeBytes, byPath.GetValueOrDefault(f.Path), OnDisk: true))
+            .Select(f => new DumpEntry(f.Modified, FileName(f.Path), f.Path, f.SizeBytes, byPath.GetValueOrDefault(f.Path), OnDisk: true))
             .Where(d => d.Crash is not null || InPeriod(d.Time))
             .ToList();
 

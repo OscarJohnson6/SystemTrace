@@ -862,6 +862,10 @@
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="The header Windows wrote at the moment of the crash: the stop code, the exact crash time and the Windows build. Needs no other tools." />
             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding DumpDebuggerStep}" />
+            <StackPanel Spacing="4" IsVisible="{Binding !DumpHasDebugger}">
+              <Button Content="Get WinDbg (about 100 MB)..." Command="{Binding InstallDebuggerCommand}" />
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding DebuggerInstallNote}" />
+            </StackPanel>
           </StackPanel>
           <StackPanel Spacing="4" IsVisible="{Binding DumpHasDebugger}">
             <CheckBox IsChecked="{Binding DumpUseSymbolServer}">

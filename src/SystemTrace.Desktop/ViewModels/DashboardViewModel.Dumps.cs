@@ -75,6 +75,35 @@ public sealed partial class DashboardViewModel
         IsDumpDialogOpen = true;
     }
 
+    /// <summary>Under the Get WinDbg button: what clicking it does, then how it went.</summary>
+    [ObservableProperty]
+    public partial string DebuggerInstallNote { get; set; } =
+        $"Optional. Opens a window running \"{DumpAnalysisService.InstallDebuggerCommand}\", Microsoft's own package manager, "
+        + "where you confirm the install. SystemTrace doesn't include WinDbg, so the app stays small for people who never need it.";
+
+    [RelayCommand]
+    private async Task InstallDebuggerAsync(CancellationToken cancellationToken)
+    {
+        DebuggerInstallNote = "Waiting for the install window to finish...";
+        var outcome = await DumpAnalysisService.InstallDebuggerAsync(_historyPath, cancellationToken);
+        if (outcome == SystemTrace.Windows.Dumps.DebuggerInstallOutcome.Installed)
+        {
+            // Show the dialog again with the new debugger found, so the next step is simply Analyze.
+            await OpenDumpDialogAsync();
+            Status = "WinDbg is installed. Analyze dumps now includes the debugger's analysis.";
+            return;
+        }
+
+        DebuggerInstallNote = outcome switch
+        {
+            SystemTrace.Windows.Dumps.DebuggerInstallOutcome.OpenedStore =>
+                "winget isn't available on this PC, so WinDbg's Microsoft Store page was opened. Install it there, then open this dialog again.",
+            null => "Dump analysis with WinDbg only works on Windows.",
+            _ => "WinDbg wasn't found after the install window closed. The window showed winget's reason; "
+                 + "you can also run the command yourself in a terminal, then open this dialog again.",
+        };
+    }
+
     [RelayCommand]
     private void CancelDumpDialog() => IsDumpDialogOpen = false;
 

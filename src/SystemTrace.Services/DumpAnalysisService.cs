@@ -55,6 +55,18 @@ public static class DumpAnalysisService
         return false;
     }
 
+    /// <summary>The command shown to the user and run by <see cref="InstallDebuggerAsync"/>.</summary>
+    public static string InstallDebuggerCommand => DebuggerInstaller.WingetCommand;
+
+    /// <summary>
+    /// Installs WinDbg with winget in a visible window (or opens its Store page if winget is missing).
+    /// Null on systems other than Windows.
+    /// </summary>
+    public static async Task<DebuggerInstallOutcome?> InstallDebuggerAsync(string historyPath, CancellationToken cancellationToken = default) =>
+        OperatingSystem.IsWindows()
+            ? await DebuggerInstaller.InstallAsync(DebuggerFolder(historyPath), cancellationToken).ConfigureAwait(false)
+            : null;
+
     public static DumpAnalysisStatus GetStatus(HistoryStore store)
     {
         if (!OperatingSystem.IsWindows())

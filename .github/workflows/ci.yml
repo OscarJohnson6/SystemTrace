@@ -1,0 +1,97 @@
+# Builds and tests SystemTrace on every push and pull request.
+# Pushing a version tag (e.g. v0.2.0) also builds the shareable zip and attaches it to a GitHub release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  windows:
+    name: Build and test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, so the version stamped into the build names the exact commit
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build SystemTrace.slnx -c Release
+
+      - name: Test
+        run: dotnet test SystemTrace.slnx -c Release --no-build --logger "trx" --results-directory test-results
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: test-results
+
+  linux:
+    # Proves the layering: Core, Storage and the Linux collectors build and pass with no Windows code involved.
+    name: Build and test (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Test cross-platform projects
+        shell: bash
+        run: |
+          for project in Core Storage Linux; do
+            dotnet test "tests/SystemTrace.$project.Tests" -c Release
+          done
+
+  release:
+    name: Package and release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: windows-latest
+    permissions:
+      contents: write # needed to create the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} doesn't match <Version>$version</Version> in Directory.Build.props."
+          }
+
+      - name: Package
+        shell: pwsh
+        run: ./scripts/publish.ps1
+
+      - name: Create release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem artifacts/*.zip).FullName `
+            --title "SystemTrace ${{ github.ref_name }}" --generate-notes

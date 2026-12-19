@@ -94,6 +94,22 @@ copied. It uses the same history database as the CLI; add `-- --history-db test.
 Writes `artifacts/SystemTrace-<version>-win-x64.zip` with `SystemTrace.exe` (the app) and `systemtrace-cli.exe` (the
 command line). Each is one self-contained file: the other PC doesn't need .NET or anything else installed. They aren't
 code-signed yet, so Windows SmartScreen asks first ("More info", then "Run anyway").
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on GitHub Actions:
+
+- **Every push and pull request:** builds everything and runs all tests on Windows, and runs the Core, Storage and
+  Linux tests on Linux. The Linux job proves those layers contain no Windows-only code.
+- **A version tag** (`git tag v0.1.0`, then `git push --tags`): after both test jobs pass, packages the zip with
+  `scripts/publish.ps1` and attaches it to a GitHub release. The tag must match `<Version>` in `Directory.Build.props`.
+
+To run the Linux job locally with Docker:
+
+```powershell
+docker run --rm -v "${PWD}:/src:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c "cp -r /src /w && cd /w && find . -name bin -o -name obj | xargs rm -rf && dotnet test tests/SystemTrace.Core.Tests"
+```
+
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 
 Publish a self-contained single file on your development machine; the Pi does not need .NET installed.
