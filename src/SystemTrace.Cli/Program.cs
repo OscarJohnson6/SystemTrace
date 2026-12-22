@@ -58,7 +58,7 @@ var configCommand = new Command("config", "Snapshot the hardware configuration a
 configCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
-    using var store = HistoryStore.Open(parseResult.GetValue(historyOption) ?? HistoryStore.DefaultPath);
+    using var store = History.Open(parseResult.GetValue(historyOption));
     var saved = store.SaveSnapshotIfChanged(snapshot);
 
     if (parseResult.GetValue(jsonOption))
@@ -112,7 +112,7 @@ var outputOption = new Option<string>("--output", "-o")
 
 var redactOption = new Option<bool>("--redact")
 {
-    Description = "Replace the machine name and user name everywhere in the exported file, including file paths.",
+    Description = "Hide personal details in the exported file: machine and user names, account IDs, email and MAC addresses, serial numbers.",
 };
 
 var reportCommand = new Command("report", "Write one JSON file with system info, configuration, crashes, findings and notes.")
@@ -164,7 +164,7 @@ ignoreCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.Igno
 
 var everythingOption = new Option<bool>("--everything")
 {
-    Description = "Delete the whole history database instead of only clearing resolutions and ignores.",
+    Description = "Delete the whole history, the copied crash dumps and the stored debugger and symbol files, not only resolutions and ignores.",
 };
 
 var yesOption = new Option<bool>("--yes")

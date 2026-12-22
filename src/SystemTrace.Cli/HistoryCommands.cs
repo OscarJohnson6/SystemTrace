@@ -1,3 +1,4 @@
+using SystemTrace.Core;
 using System.Globalization;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
@@ -16,7 +17,7 @@ internal static class HistoryCommands
             return await FailAsync("Invalid --at value. Use a date like 2026-11-08, a date and time like \"2026-11-08 14:30\", or 3d for three days ago.");
         }
 
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var findings = await LoadAllFindingsAsync(store, cancellationToken);
         if (await FindAsync(findings, id) is not { } finding)
         {
@@ -38,7 +39,7 @@ internal static class HistoryCommands
 
     public static async Task<int> UnresolveAsync(string id, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var findings = await LoadAllFindingsAsync(store, cancellationToken);
         if (await FindAsync(findings, id) is not { } finding)
         {
@@ -54,7 +55,7 @@ internal static class HistoryCommands
     /// <summary>Hides a finding for good: for known, harmless noise that would otherwise keep recurring.</summary>
     public static async Task<int> IgnoreAsync(string id, string? note, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var findings = await LoadAllFindingsAsync(store, cancellationToken);
         if (await FindAsync(findings, id) is not { } finding)
         {
@@ -74,7 +75,7 @@ internal static class HistoryCommands
         if (!confirmed)
         {
             Console.WriteLine(everything
-                ? $"This would permanently delete {path} (and its -wal/-shm files): all collected events, recordings, snapshots, notes and resolutions."
+                ? $"This would permanently delete {string.Join(", ", DataRemoval.Folders(path).Prepend(path))}: all collected events, recordings, scans, notes and resolutions, and any copied crash dumps, debugger and symbol files listed."
                   + " Events still in the Windows logs can be collected again; recordings and anything Windows has since deleted cannot."
                 : $"This would remove every resolution and ignore from {path}, making all findings active again. History itself is kept.");
             Console.WriteLine("Add --yes to do it.");
@@ -83,7 +84,7 @@ internal static class HistoryCommands
 
         if (everything)
         {
-            var deleted = HistoryStore.DeleteDatabase(path);
+            List<string> deleted = [.. DataRemoval.DeleteFolders(path), .. HistoryStore.DeleteDatabase(path)];
             Console.WriteLine(deleted.Count == 0 ? $"Nothing to delete at {path}." : $"Deleted: {string.Join(", ", deleted)}");
             return 0;
         }
@@ -101,7 +102,7 @@ internal static class HistoryCommands
             return await FailAsync("Invalid --at value. Use a date like 2026-11-08, a date and time like \"2026-11-08 14:30\", or 3d for three days ago.");
         }
 
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var saved = store.AddNote(at, text);
         Console.WriteLine($"Saved note #{saved.Id} at {TextFormat.DateTime(saved.At)}: {saved.Text}");
         Console.WriteLine($"Compare stability before and after it with: systemtrace compare {saved.Id}");
@@ -110,7 +111,7 @@ internal static class HistoryCommands
 
     public static int ListNotes(string? historyPath)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var notes = store.GetNotes();
         if (notes.Count == 0)
         {
@@ -127,7 +128,7 @@ internal static class HistoryCommands
 
     public static async Task<int> CompareAsync(string target, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         await SyncIfPossibleAsync(store, cancellationToken);
 
         var now = DateTimeOffset.Now;
@@ -170,7 +171,7 @@ internal static class HistoryCommands
     public static async Task<int> ShowRecordingAsync(
         long? sessionId, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var sessions = store.GetRecordingSessions();
         if (sessionId is null && outputPath is not null)
         {
@@ -180,7 +181,7 @@ internal static class HistoryCommands
         if (outputPath is not null && sessions.FirstOrDefault(s => s.Id == sessionId) is { } toExport)
         {
             var result = await RecordingExporter.ExportAsync(store, RecordingExportRequest.ForSession(toExport), outputPath, redact, cancellationToken);
-            Console.WriteLine($"Wrote {result.Path} ({result.Bytes / 1024.0:F0} KB): {result.SampleCount} samples and {result.EventCount} logged events.");
+            Console.WriteLine($"Wrote {result.Path} ({ByteSize.Text(result.Bytes)}): {result.SampleCount} samples and {result.EventCount} logged events.");
             return 0;
         }
 
@@ -239,7 +240,7 @@ internal static class HistoryCommands
 
     public static int ShowHistory(string? historyPath)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var events = store.GetEvents();
         TextFormat.Field(Console.Out, "Database", store.DatabasePath);
         if (PlatformServices.StorageRedirectionNotice(store.DatabasePath) is { } notice)

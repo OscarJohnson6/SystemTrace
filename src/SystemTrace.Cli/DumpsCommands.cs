@@ -1,3 +1,4 @@
+using SystemTrace.Core;
 using System.Globalization;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
@@ -11,7 +12,7 @@ internal static class DumpsCommands
 {
     public static async Task<int> ListAsync(string? historyPath, bool showStack, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var events = store.GetEvents();
         var crashes = EventAnalyzer.Analyze(events).Crashes;
         var entries = DumpMatching.Match(crashes, PlatformServices.ListCrashDumps() ?? []);
@@ -29,7 +30,7 @@ internal static class DumpsCommands
 
         foreach (var entry in entries)
         {
-            var where = entry.OnDisk ? $"{entry.SizeBytes / (1024.0 * 1024):0.0} MB" : "deleted by Windows";
+            var where = entry.OnDisk ? $"{ByteSize.Text(entry.SizeBytes.GetValueOrDefault())}" : "deleted by Windows";
             Console.WriteLine($"{TextFormat.DateTime(entry.Time)}  {entry.FileName}  ({where})");
             if (entry.Crash?.BugCheck is { } logged)
             {
@@ -64,7 +65,7 @@ internal static class DumpsCommands
 
     public static async Task<int> AnalyzeAsync(string? historyPath, bool noSymbolServer, bool reanalyze, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var status = DumpAnalysisService.GetStatus(store);
         if (!status.Supported)
         {
@@ -83,7 +84,7 @@ internal static class DumpsCommands
         var copyEngine = debugger?.Ready is null && debugger?.WinDbgPackageFolder is not null;
         if (copyEngine)
         {
-            Console.WriteLine($"Copying WinDbg {debugger!.WinDbgVersion}'s debugger engine ({debugger.CopySizeBytes / (1024.0 * 1024):0} MB) into "
+            Console.WriteLine($"Copying WinDbg {debugger!.WinDbgVersion}'s debugger engine ({ByteSize.Text(debugger.CopySizeBytes)}) into "
                 + $"{DumpAnalysisService.DebuggerFolder(store.DatabasePath)}, once: Windows doesn't let other programs run it from its app package.");
         }
         else if (debugger?.Ready is { } ready)

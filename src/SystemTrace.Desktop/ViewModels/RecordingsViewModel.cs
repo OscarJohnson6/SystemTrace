@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SystemTrace.Core;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
 using SystemTrace.Services;
@@ -22,14 +23,12 @@ public sealed record SummaryRow(string Label, string Min, string Average, string
 /// The Recordings tab: starting and stopping live recording, a list of recording sessions, and charts plus
 /// a summary table for whatever is selected, either a whole session or the minutes before a crash.
 /// </summary>
-public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
+public sealed partial class RecordingsViewModel : ObservableObject, IExportSource, IDisposable
 {
     private readonly string historyPath;
-    private readonly ExportOptions _exportOptions;
 
-    public RecordingsViewModel(string historyPath, ExportOptions exportOptions)
+    public RecordingsViewModel(string historyPath)
     {
-        _exportOptions = exportOptions;
         this.historyPath = historyPath;
 
         // Progress<T> captures the UI thread here, so the recorder's reports (made on its background
@@ -156,51 +155,29 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
 
     // ---- Export ----
 
-    /// <summary>Asks where to save; set by the window, like the dashboard's report export.</summary>
-    public Func<string, Task<string?>>? ChooseSavePath { get; set; }
-
     // What is being shown, so Export writes exactly that: a whole session, or the minutes before a crash.
     private RecordingExportRequest? _shown;
-
-    [ObservableProperty]
-    public partial string? ExportStatus { get; set; }
 
     /// <summary>Something is shown that can be exported.</summary>
     [ObservableProperty]
     public partial bool CanExport { get; set; }
 
-    [RelayCommand]
-    private async Task ExportAsync(CancellationToken cancellationToken)
-    {
-        if (_shown is not { } request
-            || ChooseSavePath is null
-            || await ChooseSavePath(RecordingExporter.DefaultFileName(request)) is not { } path)
-        {
-            return;
-        }
+    public string ExportNoun => "recording";
 
-        ExportStatus = "Writing...";
-        var redact = _exportOptions.HideNames;
-        try
-        {
-            var result = await Task.Run(
-                async () =>
-                {
-                    using var store = HistoryStore.Open(historyPath);
-                    return await RecordingExporter.ExportAsync(store, request, path, redact, cancellationToken);
-                },
-                cancellationToken);
-            ExportStatus = string.Create(
-                CultureInfo.InvariantCulture,
-                $"Saved {result.SampleCount} samples and {result.EventCount} logged events to {result.Path} ({result.Bytes / 1024.0:F0} KB). {ExportOptions.Describe(redact)}");
-        }
-#pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            ExportStatus = $"Export failed: {ex.Message}";
-        }
-    }
+    public string ExportDescription =>
+        "The recording shown: every sample at full resolution, min, average and peak per metric, the hardware it ran on, and "
+        + "anything Windows logged meanwhile. Useful for comparing how hard different programs push each component.";
+
+    public PreparedExport? PrepareExport() => _shown is not { } request
+        ? null
+        : new PreparedExport(
+            RecordingExporter.DefaultFileName(request),
+            async (store, path, hide, cancellationToken) =>
+            {
+                var result = await RecordingExporter.ExportAsync(store, request, path, hide, cancellationToken);
+                return $"Saved {result.SampleCount} samples and {result.EventCount} logged events to {result.Path} ({ByteSize.Text(result.Bytes)}).";
+            });
+
     // Roughly one point per horizontal pixel of a chart; more would just be drawn on top of each other.
     private const int MaxChartPoints = 600;
 
@@ -282,7 +259,6 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
 
         _shown = RecordingExportRequest.ForSession(session);
         CanExport = samples.Count > 0;
-        ExportStatus = null;
         Heading = $"Recording #{session.Id}, {Format(session.StartedAt)}";
         Subheading = samples.Count == 0
             ? "No samples are kept for this recording (samples older than 24 hours are deleted)."
@@ -312,7 +288,6 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
 
         _shown = context is null ? null : RecordingExportRequest.ForCrash(detectedAt, crashDescription, context, interval);
         CanExport = _shown is not null;
-        ExportStatus = null;
         Heading = $"Before the {crashDescription.ToLowerInvariant()} recorded at {Format(detectedAt)}";
         if (context is null)
         {
@@ -430,27 +405,20 @@ public sealed record ProcessRow(
 
     public string PeakCpuText => Percent(PeakCpu);
 
-    public string PeakMemoryText => Bytes(PeakMemory);
+    public string PeakMemoryText => ByteSize.Text(PeakMemory);
 
     public string AverageDiskText => AverageDisk switch
     {
         null => string.Empty,
         < 1024 => "0",
-        { } bytes => $"{Bytes((long)bytes)}/s",
+        { } bytes => $"{ByteSize.Text((long)bytes)}/s",
     };
 
     public string AverageGpuText => AverageGpu is { } gpu ? Percent(gpu) : string.Empty;
 
     public string PeakGpuText => PeakGpu is { } gpu ? Percent(gpu) : string.Empty;
 
-    public string PeakVramText => PeakVram is { } vram && vram > 0 ? Bytes(vram) : string.Empty;
+    public string PeakVramText => PeakVram is { } vram && vram > 0 ? ByteSize.Text(vram) : string.Empty;
 
     private static string Percent(double value) => string.Create(CultureInfo.InvariantCulture, $"{value:0.0}%");
-
-    private static string Bytes(long bytes) => bytes switch
-    {
-        >= 1024L * 1024 * 1024 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024 * 1024):0.00} GB"),
-        >= 1024L * 1024 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0} MB"),
-        _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0:0} KB"),
-    };
 }

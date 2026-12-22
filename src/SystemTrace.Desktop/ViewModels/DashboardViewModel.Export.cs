@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SystemTrace.Core;
 using SystemTrace.Services;
 using SystemTrace.Storage;
 
@@ -33,29 +34,27 @@ public sealed partial class DashboardViewModel
 
     public bool IsDashboardTab => CurrentTab == AppTab.Dashboard;
 
-    public bool IsRecordingsTab => CurrentTab == AppTab.Recordings;
+    private readonly ReportExport _reportExport;
 
-    public bool IsSystemTab => CurrentTab == AppTab.System;
-
-    public string ExportLabel => CurrentTab switch
+    /// <summary>What the Export button exports right now.</summary>
+    public IExportSource CurrentExport => CurrentTab switch
     {
-        AppTab.Recordings => "Export recording...",
-        AppTab.System => "Export scan...",
-        _ => "Export report...",
+        AppTab.Recordings => Recordings,
+        AppTab.System => SystemTab,
+        _ => _reportExport,
     };
+
+    public string ExportLabel => $"Export {CurrentExport.ExportNoun}...";
+
+    public string SaveLabel => $"Save {CurrentExport.ExportNoun}...";
 
     /// <summary>Whether the current tab has something to export right now.</summary>
-    public bool CanExportCurrent => CurrentTab switch
-    {
-        AppTab.Recordings => Recordings.CanExport,
-        AppTab.System => SystemTab.CanExport,
-        _ => !IsBusy,
-    };
+    public bool CanExportCurrent => !IsBusy && CurrentExport.CanExport;
 
     // Called by the generated SelectedTab setter: refresh everything that depends on the tab, and remember it.
     partial void OnSelectedTabChanged(int value)
     {
-        foreach (var name in new[] { nameof(CurrentTab), nameof(IsDashboardTab), nameof(IsRecordingsTab), nameof(IsSystemTab), nameof(ExportLabel), nameof(CanExportCurrent) })
+        foreach (var name in new[] { nameof(CurrentTab), nameof(IsDashboardTab), nameof(CurrentExport), nameof(ExportLabel), nameof(SaveLabel), nameof(CanExportCurrent) })
         {
             OnPropertyChanged(name);
         }
@@ -87,37 +86,41 @@ public sealed partial class DashboardViewModel
     private void WatchExportability(INotifyPropertyChanged tab) =>
         tab.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == "CanExport")
+            if (e.PropertyName == nameof(IExportSource.CanExport))
             {
                 OnPropertyChanged(nameof(CanExportCurrent));
             }
         };
 
+    // Asks the current tab for its export; asking where to save, hiding details and showing errors happen only here.
     [RelayCommand]
     private async Task ExportAsync(CancellationToken cancellationToken)
     {
-        if (ChooseSavePath is null || await ChooseSavePath(ReportExporter.DefaultFileName(DateTimeOffset.Now)) is not { } path)
+        var source = CurrentExport;
+        if (source.PrepareExport() is not { } export
+            || ChooseSavePath is null
+            || await ChooseSavePath(export.SuggestedFileName) is not { } path)
         {
             return;
         }
 
         IsBusy = true;
-        Status = "Writing report...";
+        Status = $"Writing {source.ExportNoun}...";
         try
         {
-            var (since, until) = CurrentWindow();
-            var redact = ExportOptions.HideNames;
-            var result = await Task.Run(
+            var hide = ExportOptions.HidePersonalDetails;
+            // A scan runs on when the user changes tabs, and saves its results only as it finishes them.
+            var scanNote = SystemTab.IsScanning && source != Recordings
+                ? " A scan is still running, so its results aren't all in this file; export again when it's done."
+                : string.Empty;
+            var saved = await Task.Run(
                 async () =>
                 {
                     using var store = HistoryStore.Open(_historyPath);
-                    return await ReportExporter.ExportAsync(store, since, until, path, redact, cancellationToken);
+                    return await export.WriteAsync(store, path, hide, cancellationToken);
                 },
                 cancellationToken);
-
-            Status = result is null
-                ? "Reports need event collection, which is not implemented on this platform yet."
-                : $"Saved report to {result.Path} ({result.Bytes / 1024.0:F0} KB). {ExportOptions.Describe(redact)}";
+            Status = $"{saved}{scanNote} {ExportOptions.Describe(hide)}";
         }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)
@@ -131,24 +134,28 @@ public sealed partial class DashboardViewModel
         }
     }
 
-    [RelayCommand]
-    private async Task ExportScanAsync()
+    // The dashboard's own export: the report for the period shown.
+    private sealed class ReportExport(DashboardViewModel dashboard) : IExportSource
     {
-        if (!SystemTab.CanExport || ChooseSavePath is null || await ChooseSavePath(SystemTab.DefaultExportName()) is not { } path)
-        {
-            return;
-        }
+        public string ExportNoun => "report";
 
-        try
+        public string ExportDescription =>
+            "Configuration, crashes, findings, dump analyses, changes, notes and the original log records for the period "
+            + "shown, in one file you can share or give to an AI assistant.";
+
+        public bool CanExport => true;
+
+        public PreparedExport PrepareExport()
         {
-            var redact = ExportOptions.HideNames;
-            Status = $"Saved scan to {await SystemTab.ExportAsync(path, redact)}. {ExportOptions.Describe(redact)}";
-        }
-#pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            Status = $"Export failed: {ex.Message}";
+            var (since, until) = dashboard.CurrentWindow();
+            return new PreparedExport(
+                ReportExporter.DefaultFileName(DateTimeOffset.Now),
+                async (store, path, hide, cancellationToken) =>
+                {
+                    var result = await ReportExporter.ExportAsync(store, since, until, path, hide, cancellationToken)
+                        ?? throw new NotSupportedException("reports need event collection, which isn't implemented on this platform yet.");
+                    return $"Saved report to {result.Path} ({ByteSize.Text(result.Bytes)}).";
+                });
         }
     }
 }

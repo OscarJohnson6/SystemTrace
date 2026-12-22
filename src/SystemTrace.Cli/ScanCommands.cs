@@ -48,7 +48,7 @@ internal static class ScanCommands
 
     public static async Task<int> InventoryAsync(long? id, string? category, string? outputPath, bool redact, string? historyPath)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var entries = store.GetInventories();
         if (id is null)
         {
@@ -73,7 +73,7 @@ internal static class ScanCommands
 
         if (outputPath is not null)
         {
-            Console.WriteLine($"Wrote {await ScanExporter.ExportAsync(comparison, outputPath, redact)}.");
+            Console.WriteLine($"Wrote {await ScanExporter.ExportAsync(store, comparison, outputPath, redact)}.");
             return 0;
         }
 

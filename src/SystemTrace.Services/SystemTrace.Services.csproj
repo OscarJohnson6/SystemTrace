@@ -7,6 +7,10 @@
   -->
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SystemTrace.Services.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\SystemTrace.Core\SystemTrace.Core.csproj" />
     <ProjectReference Include="..\SystemTrace.Windows\SystemTrace.Windows.csproj" />
     <ProjectReference Include="..\SystemTrace.Linux\SystemTrace.Linux.csproj" />

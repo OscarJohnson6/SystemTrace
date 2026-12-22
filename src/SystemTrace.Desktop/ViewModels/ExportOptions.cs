@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using SystemTrace.Core.Reporting;
 
 namespace SystemTrace.Desktop.ViewModels;
 
@@ -8,12 +9,12 @@ namespace SystemTrace.Desktop.ViewModels;
 /// </summary>
 public sealed partial class ExportOptions : ObservableObject
 {
-    /// <summary>Replace the machine name and user name everywhere in the file, including paths and log messages.</summary>
+    /// <summary>Replace names, account IDs, addresses and serial numbers everywhere in the file; see <see cref="ReportRedactor"/>.</summary>
     [ObservableProperty]
-    public partial bool HideNames { get; set; }
+    public partial bool HidePersonalDetails { get; set; }
 
-    /// <summary>What a finished export says about the names in it.</summary>
-    public static string Describe(bool namesHidden) => namesHidden
-        ? "Machine and user names were replaced with [redacted]."
+    /// <summary>What a finished export says about the personal details in it.</summary>
+    public static string Describe(bool hidden) => hidden
+        ? $"{ReportRedactor.Hidden} were replaced with {ReportRedactor.Placeholder}."
         : "It can contain your machine name, user name and file paths.";
 }

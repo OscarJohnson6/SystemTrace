@@ -97,7 +97,7 @@ public static class RecordingExporter
         {
             Programs = ProcessAnalysis.Summarize(store.GetProcessSamples(request.From, request.To)),
         };
-        var file = await ExportFile.WriteAsync(export, path, redact, cancellationToken);
+        var file = await ExportFile.WriteAsync(export, path, store, redact, cancellationToken);
         return new RecordingExportResult(file.Path, file.Bytes, samples.Count, events.Count);
     }
 

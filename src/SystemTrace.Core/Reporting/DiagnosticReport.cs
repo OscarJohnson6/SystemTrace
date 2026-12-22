@@ -8,7 +8,7 @@ namespace SystemTrace.Core.Reporting;
 /// and states which logs could not be read.
 /// </summary>
 /// <param name="SchemaVersion">Incremented when the shape changes incompatibly.</param>
-/// <param name="Redacted">True if machine and user names were replaced before writing.</param>
+/// <param name="Redacted">True if personal details were replaced before writing; see <see cref="ReportRedactor"/>.</param>
 /// <param name="Definitions">Plain-language meaning of the terms used in this report.</param>
 public sealed record DiagnosticReport(
     int SchemaVersion,

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SystemTrace.Core;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
 using SystemTrace.Services;
@@ -31,13 +32,7 @@ public sealed record InventoryRow(
 
     public string DateText => Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
-    public string SizeText => SizeBytes switch
-    {
-        null => string.Empty,
-        >= 1024L * 1024 * 1024 => string.Create(CultureInfo.InvariantCulture, $"{SizeBytes / (1024.0 * 1024 * 1024):0.0} GB"),
-        >= 1024L * 1024 => string.Create(CultureInfo.InvariantCulture, $"{SizeBytes / (1024.0 * 1024):0.0} MB"),
-        _ => string.Create(CultureInfo.InvariantCulture, $"{SizeBytes / 1024.0:0} KB"),
-    };
+    public string SizeText => SizeBytes is { } bytes ? ByteSize.Text(bytes) : string.Empty;
 }
 public sealed record CategoryOption(InventoryCategory Category, string Label);
 
@@ -45,7 +40,7 @@ public sealed record CategoryOption(InventoryCategory Category, string Label);
 /// The System tab: run a deep scan (inventory plus crash dump analysis, side by side), and browse saved scans:
 /// what changed since the scan before, and everything installed at that time.
 /// </summary>
-public sealed partial class SystemViewModel(string historyPath) : ObservableObject
+public sealed partial class SystemViewModel(string historyPath) : ObservableObject, IExportSource
 {
     /// <summary>Inventory parts take a few seconds each (drivers and updates are the slow ones); dumps about 45 s each until measured.</summary>
     public ProgressTracker Scan { get; } = new(defaultSecondsPerItem: 4);
@@ -211,12 +206,17 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
 
     private bool CanRunScan() => !IsScanning && DeepScan.IsSupported;
 
-    /// <summary>Writes the scan being shown, with its differences from the scan before, as JSON.</summary>
-    public Task<string> ExportAsync(string path, bool redact) =>
-        ScanExporter.ExportAsync(_shown ?? throw new InvalidOperationException("No scan is shown."), path, redact);
+    public string ExportNoun => "scan";
 
-    public string DefaultExportName() =>
-        string.Create(CultureInfo.InvariantCulture, $"systemtrace-scan-{_shown?.Entry.Id}-{_shown?.Entry.TakenAt.LocalDateTime:yyyyMMdd-HHmmss}.json");
+    public string ExportDescription =>
+        "The scan shown: every driver, program, service and startup entry in it, and what changed since the scan before.";
+
+    public PreparedExport? PrepareExport() => _shown is not { } scan
+        ? null
+        : new PreparedExport(
+            string.Create(CultureInfo.InvariantCulture, $"systemtrace-scan-{scan.Entry.Id}-{scan.Entry.TakenAt.LocalDateTime:yyyyMMdd-HHmmss}.json"),
+            async (store, path, hide, cancellationToken) =>
+                $"Saved scan #{scan.Entry.Id} to {await ScanExporter.ExportAsync(store, scan, path, hide, cancellationToken)}.");
 
     private async Task ShowScanAsync(long id)
     {

@@ -1,3 +1,5 @@
+using SystemTrace.Core.Reporting;
+using SystemTrace.Core;
 using SystemTrace.Services;
 using SystemTrace.Storage;
 
@@ -9,7 +11,7 @@ internal static class ReportCommand
     public static async Task<int> RunAsync(
         DateTimeOffset? since, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         var path = outputPath ?? ReportExporter.DefaultFileName(DateTimeOffset.Now);
         if (await ReportExporter.ExportAsync(store, since, null, path, redact, cancellationToken) is not { } result)
         {
@@ -18,7 +20,7 @@ internal static class ReportCommand
         }
 
         var report = result.Report;
-        Console.WriteLine($"Wrote {result.Path} ({result.Bytes / 1024.0:F0} KB)");
+        Console.WriteLine($"Wrote {result.Path} ({ByteSize.Text(result.Bytes)})");
         Console.WriteLine($"  {report.Crashes.Count} crash/shutdown incident(s), {report.CrashSignatures.Count} stop-code signature(s), {report.RecurringEvents.Count} recurring event group(s)");
         if (result.Recurred > 0)
         {
@@ -31,7 +33,7 @@ internal static class ReportCommand
         }
 
         Console.WriteLine(redact
-            ? "  Machine and user names were replaced with [redacted]. Other identifiers in log messages may remain."
+            ? $"  {ReportRedactor.Hidden} were replaced with {ReportRedactor.Placeholder}. Hardware models and installed programs remain."
             : "  Contains your machine name, user name and file paths. Use --redact before sharing it publicly.");
         return 0;
     }

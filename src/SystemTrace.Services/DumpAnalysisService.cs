@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using SystemTrace.Core;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
 using SystemTrace.Storage;
@@ -120,7 +121,7 @@ public static class DumpAnalysisService
         var debugger = availability.Ready;
         if (copyEngine && availability is { WinDbgPackageFolder: { } package, WinDbgVersion: { } version })
         {
-            progress?.Report(new($"Copying WinDbg {version}'s debugger engine ({availability.CopySizeBytes / (1024.0 * 1024):0} MB, once)..."));
+            progress?.Report(new($"Copying WinDbg {version}'s debugger engine ({ByteSize.Text(availability.CopySizeBytes)}, once)..."));
             debugger = await Task.Run(() => WindowsDebugger.CopyWinDbgEngine(package, version, DebuggerFolder(store.DatabasePath)), cancellationToken);
         }
 

@@ -10,7 +10,7 @@ internal static class ChangesCommand
 {
     public static async Task<int> RunAsync(DateTimeOffset? since, bool includeMinor, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
+        using var store = History.Open(historyPath);
         if (await EventOverviewLoader.LoadAsync(store, since, cancellationToken: cancellationToken) is not { } overview)
         {
             await Console.Error.WriteLineAsync("Change collection is only implemented on Windows so far.");

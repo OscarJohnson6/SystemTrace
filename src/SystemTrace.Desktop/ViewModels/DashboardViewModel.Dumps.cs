@@ -1,3 +1,4 @@
+using SystemTrace.Core;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -66,7 +67,7 @@ public sealed partial class DashboardViewModel
                 $"Run the Windows debugger's \"!analyze -v\" on each dump, using {ready.Source}.",
             { WinDbgPackageFolder: not null } =>
                 $"Run the Windows debugger's \"!analyze -v\" on each dump. WinDbg {debugger.WinDbgVersion} is installed, but Windows doesn't let other "
-                + string.Create(CultureInfo.InvariantCulture, $"programs run it from its app package, so its engine ({debugger.CopySizeBytes / (1024.0 * 1024):0} MB) is copied once to ")
+                + string.Create(CultureInfo.InvariantCulture, $"programs run it from its app package, so its engine ({ByteSize.Text(debugger.CopySizeBytes)}) is copied once to ")
                 + $"{DumpAnalysisService.DebuggerFolder(_historyPath)}.",
             _ => "No Windows debugger is installed, so only each dump's header is read (stop code, crash time, Windows build). "
                  + "For the debugger's analysis of which driver or function crashed, install WinDbg (winget install Microsoft.WinDbg) and analyze again.",
@@ -153,7 +154,7 @@ public sealed partial class DashboardViewModel
     private DumpItem ToDumpItem(DumpEntry d)
     {
         var crash = d.Crash?.BugCheck is { } bugCheck ? $"{bugCheck.Signature} {bugCheck.Name}" : null;
-        var size = d.SizeBytes is { } bytes ? string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0.0} MB") : null;
+        var size = d.SizeBytes is { } bytes ? ByteSize.Text(bytes) : null;
         var analysis = _dumpAnalyses.GetValueOrDefault(d.FileName);
         var detail = d.OnDisk
             ? string.Join(", ", new[] { size, crash ?? "no matching crash in this period" }.OfType<string>())

@@ -69,7 +69,7 @@ public static class ReportExporter
                 .ToList(),
         };
 
-        var file = await ExportFile.WriteAsync(report, path, redact, cancellationToken);
+        var file = await ExportFile.WriteAsync(report, path, store, redact, cancellationToken);
         return new ExportResult(
             file.Path,
             file.Bytes,

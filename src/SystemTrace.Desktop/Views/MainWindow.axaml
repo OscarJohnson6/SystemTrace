@@ -115,36 +115,17 @@
         <Button Grid.Column="3" VerticalAlignment="Center" Content="Refresh" Command="{Binding RefreshCommand}" />
 
         <!-- One Export button whose meaning follows the tab (AppTab): the report, the recording shown, or the scan shown.
-             Its label says which, and the pop-up shows only that tab's options. -->
+             Its label says which, and the pop-up describes that tab's export. -->
         <Button Grid.Column="4" VerticalAlignment="Center" Content="{Binding ExportLabel}" Margin="8,0,0,0" IsEnabled="{Binding CanExportCurrent}">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
               <StackPanel Width="320" Spacing="8">
-                <!-- What this tab exports. -->
-                <Panel>
-                  <StackPanel Spacing="8" IsVisible="{Binding IsDashboardTab}">
-                    <TextBlock FontWeight="SemiBold" Text="Export a JSON report" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                               Text="Configuration, crashes, findings, dump analyses, changes, notes and the original log records for the period shown, in one file you can share or give to an AI assistant." />
-                  </StackPanel>
-                  <StackPanel Spacing="8" IsVisible="{Binding IsRecordingsTab}">
-                    <TextBlock FontWeight="SemiBold" Text="Export the recording shown as JSON" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                               Text="Every sample at full resolution, min, average and peak per metric, the hardware it ran on, and anything Windows logged meanwhile. Useful for comparing how hard different programs push each component." />
-                  </StackPanel>
-                  <StackPanel Spacing="8" IsVisible="{Binding IsSystemTab}">
-                    <TextBlock FontWeight="SemiBold" Text="Export the scan shown as JSON" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                               Text="Every driver, program, service and startup entry in the scan, and what changed since the scan before it." />
-                  </StackPanel>
-                </Panel>
-                <!-- Applies to every export, so there is one box, not one per tab. -->
-                <CheckBox Content="Hide machine and user names" IsChecked="{Binding ExportOptions.HideNames}" />
-                <Panel>
-                  <Button Content="Save report..." Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" IsVisible="{Binding IsDashboardTab}" />
-                  <Button Content="Save recording..." Classes="accent" Command="{Binding Recordings.ExportCommand}" HorizontalAlignment="Right" IsVisible="{Binding IsRecordingsTab}" />
-                  <Button Content="Save scan..." Classes="accent" Command="{Binding ExportScanCommand}" HorizontalAlignment="Right" IsVisible="{Binding IsSystemTab}" />
-                </Panel>
+                <TextBlock FontWeight="SemiBold" Text="Export as JSON" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="{Binding CurrentExport.ExportDescription}" />
+                <CheckBox Content="Hide personal details" IsChecked="{Binding ExportOptions.HidePersonalDetails}" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
+                           Text="Machine and user names, account IDs, email and MAC addresses and serial numbers. Hardware models and installed programs stay in the file." />
+                <Button Content="{Binding SaveLabel}" Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
               </StackPanel>
             </Flyout>
           </Button.Flyout>
@@ -608,8 +589,6 @@
                   <!-- Exported with the header's "Export recording..." button. -->
                   <SelectableTextBlock Classes="heading" Margin="0" Text="{Binding Heading}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
                   <SelectableTextBlock Classes="muted" Text="{Binding Subheading}" TextWrapping="Wrap" />
-                  <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding ExportStatus}" TextWrapping="Wrap"
-                                       IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </Border>
 
@@ -849,8 +828,8 @@
           <StackPanel Spacing="4">
             <TextBlock FontWeight="SemiBold" Text="Delete all SystemTrace data" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Closes SystemTrace and permanently deletes its history database: every collected event, recording, snapshot, note and resolution. This can't be undone. Events still in the Windows logs can be collected again; recordings can't." />
-            <SelectableTextBlock Classes="mono muted" FontSize="12" Text="{Binding HistoryPath}" TextWrapping="Wrap" />
+                       Text="Closes SystemTrace and permanently deletes its history (every collected event, recording, scan, note and resolution), its copies of crash dumps, and the debugger and symbol files it stored. This can't be undone. Events still in the Windows logs can be collected again; recordings can't." />
+            <SelectableTextBlock Classes="mono muted" FontSize="12" Text="{Binding DataToDelete}" TextWrapping="Wrap" />
             <Button Content="Close and delete all data" Command="{Binding DeleteAllDataCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                     Foreground="{DynamicResource CriticalBrush}" />
           </StackPanel>

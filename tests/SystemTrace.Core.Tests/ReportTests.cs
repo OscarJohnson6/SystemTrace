@@ -90,6 +90,37 @@ public class ReportTests
         Assert.Equal(@"C:\\nOscar", ReportRedactor.Redact(@"C:\\nOscar", ["Oscar"]));
     }
 
+    [Theory]
+    [InlineData(@"C:\\Users\\someone.else\\AppData\\x.exe", @"C:\\Users\\[redacted]\\AppData\\x.exe")]
+    [InlineData(@"C:\\Users\\Jane Smith\\x.exe", @"C:\\Users\\[redacted]\\x.exe")]
+    [InlineData(@"C:\\Users\\JANESM~1\\x.exe", @"C:\\Users\\[redacted]\\x.exe")]
+    [InlineData("/home/jane/x", "/home/[redacted]/x")]
+    [InlineData(@"C:\\Users\\Public\\x.exe", null)]
+    [InlineData("Account S-1-5-21-1004336348-1177238915-682003330-1001 failed", "Account [redacted] failed")]
+    [InlineData("Account S-1-5-18 failed", null)] // The system itself.
+    [InlineData(@"by:\njane.smith+pc@mail.example.com!", @"by:\n[redacted]!")]
+    [InlineData("card 00-1A-2B-3C-4D-5E up", "card [redacted] up")]
+    [InlineData("card 00:1a:2b:3c:4d:5e", "card [redacted]")]
+    [InlineData("bytes 00-1A-2B-3C-4D-5E-6F-70", null)]
+    [InlineData("version 10.0.26.100, driver 32.0.15.6094, at 12:34:56", null)]
+    public void RedactorFindsPersonalDetailsByTheirShape(string value, string? expected)
+    {
+        var redacted = ReportRedactor.Redact($$"""{"text":"{{value}}"}""", []);
+
+        Assert.Equal($$"""{"text":"{{expected ?? value}}"}""", redacted);
+        JsonDocument.Parse(redacted).Dispose();
+    }
+
+    [Fact]
+    public void RedactorHidesSerialNumbersButKeepsThatNoneWasReported()
+    {
+        const string json = """{"serialNumber":"A1\"B2","DeviceSerialNumber": "0x0","partNumber":"CM-16","serialNumber2":null}""";
+
+        Assert.Equal(
+            """{"serialNumber":"[redacted]","DeviceSerialNumber": "0x0","partNumber":"CM-16","serialNumber2":null}""",
+            ReportRedactor.Redact(json, []));
+    }
+
     [Fact]
     public void RedactorIgnoresNamesTooShortToMatchSafely()
     {

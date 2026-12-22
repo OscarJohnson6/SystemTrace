@@ -18,8 +18,7 @@ public sealed partial class MainWindow : Window
         base.OnDataContextChanged(e);
         if (DataContext is DashboardViewModel dashboard)
         {
-            dashboard.ChooseSavePath = name => ChooseSavePathAsync("Save SystemTrace report", name);
-            dashboard.Recordings.ChooseSavePath = name => ChooseSavePathAsync("Save SystemTrace recording", name);
+            dashboard.ChooseSavePath = name => ChooseSavePathAsync("Save SystemTrace export", name);
         }
     }
 
@@ -30,7 +29,7 @@ public sealed partial class MainWindow : Window
             Title = title,
             SuggestedFileName = suggestedName,
             DefaultExtension = "json",
-            FileTypeChoices = [new FilePickerFileType("JSON report") { Patterns = ["*.json"] }],
+            FileTypeChoices = [new FilePickerFileType("JSON file") { Patterns = ["*.json"] }],
         });
 
         return file?.TryGetLocalPath();

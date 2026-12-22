@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SystemTrace.Core.Models;
+using SystemTrace.Services;
 using SystemTrace.Storage;
 
 namespace SystemTrace.Desktop.ViewModels;
@@ -36,8 +37,16 @@ public sealed partial class DashboardViewModel
     [ObservableProperty]
     public partial bool IsWipeOpen { get; set; }
 
+    /// <summary>Exactly what "Delete all data" removes, one path per line.</summary>
+    [ObservableProperty]
+    public partial string DataToDelete { get; set; } = string.Empty;
+
     [RelayCommand]
-    private void OpenWipe() => IsWipeOpen = true;
+    private void OpenWipe()
+    {
+        DataToDelete = string.Join(Environment.NewLine, DataRemoval.Folders(_historyPath).Prepend(_historyPath));
+        IsWipeOpen = true;
+    }
 
     [RelayCommand]
     private void CancelWipe() => IsWipeOpen = false;
@@ -56,13 +65,24 @@ public sealed partial class DashboardViewModel
     }
 
     /// <summary>
-    /// Closes the app and deletes the history database. Deleting happens after the window has closed and
-    /// recording has stopped, because SQLite can't delete a database that's still open.
+    /// Deletes the copied dumps, debugger and symbols, then closes the app and deletes the history database. The
+    /// database goes last, after the window has closed and recording has stopped, because it can't be deleted while open.
+    /// The folders go first, while the window can still say so if one is in use.
     /// </summary>
     [RelayCommand]
-    private void DeleteAllData()
+    private async Task DeleteAllDataAsync()
     {
         IsWipeOpen = false;
+        try
+        {
+            await Task.Run(() => DataRemoval.DeleteFolders(_historyPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Couldn't delete everything, so the history was kept: {ex.Message} Try again when no dump is being analyzed.";
+            return;
+        }
+
         DeleteDataOnExit = true;
         ShutdownRequested?.Invoke(this, EventArgs.Empty);
     }

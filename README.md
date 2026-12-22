@@ -27,7 +27,8 @@ rather than guessed.
 >   needs no administrator rights.
 > - `systemtrace report --since 60d [--redact] [-o file.json]`: everything above in one self-contained
 >   JSON file, with definitions of its terms and the original log records behind each finding. Suitable
->   for sharing or for review by a language model. `--redact` replaces the machine and user names.
+>   for sharing or for review by a language model. `--redact` hides personal details:
+>   machine and user names, account IDs, email and MAC addresses and serial numbers. Hardware models stay.
 >
 > - **History** (`%LOCALAPPDATA%\SystemTrace\history.db`): `events` and `report` save every collected event,
 >   so history outlives Windows' log rotation; `config` saves a snapshot whenever the configuration changes.
