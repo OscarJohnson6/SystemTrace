@@ -41,6 +41,8 @@ dotnet test                                                            # every t
 
 0.x was the command-line start and 1.0 the desktop app. The second number goes up for a substantial batch of features, the
 third for fixes. A fix for an older problem still gets the next number; its notes say which version the problem came from.
-2.0 is the redesigned window plus finished Debian support. Group work into few commits, and tag only a real release.
+1.3.0 is the first stable release: it works on several PCs with no known serious bugs. 1.4 and later are steps in the
+window redesign and Linux support; 2.0.0 is when both are finished enough to rely on. Group work into few commits, and
+tag only a real release.
 
 Warnings are errors. Comments say why, not what.
