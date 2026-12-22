@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using SystemTrace.Core.Interfaces;
 using SystemTrace.Core.Models;
 using SystemTrace.Storage;
@@ -22,7 +23,7 @@ public sealed class RecorderTests : IDisposable
 
         recorder.Start();
         Assert.True(recorder.IsRecording);
-        await Task.Delay(300);
+        await WaitUntilAsync(() => statuses.LastOrNull?.SampleCount > 3);
         await recorder.StopAsync();
         Assert.False(recorder.IsRecording);
 
@@ -47,13 +48,15 @@ public sealed class RecorderTests : IDisposable
         var recorder = new Recorder(DatabasePath, () => new FakeSource(), null, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(60));
 
         recorder.Start();
-        await Task.Delay(300);
-        long savedWhileRunning;
-        using (var store = HistoryStore.Open(DatabasePath))
+        long savedWhileRunning = 0;
+        await WaitUntilAsync(() =>
         {
+            using var store = HistoryStore.Open(DatabasePath);
             savedWhileRunning = store.CountSamples();
-        }
+            return savedWhileRunning > 0;
+        });
 
+        Assert.True(recorder.IsRecording);
         await recorder.StopAsync();
         Assert.True(savedWhileRunning > 0, "No samples were saved before stopping.");
     }
@@ -65,7 +68,7 @@ public sealed class RecorderTests : IDisposable
         var recorder = new Recorder(DatabasePath, () => new FakeSource(failAfter: 3), statuses, TimeSpan.FromMilliseconds(20));
 
         recorder.Start();
-        await Task.Delay(400);
+        await WaitUntilAsync(() => !recorder.IsRecording);
 
         Assert.False(recorder.IsRecording);
         Assert.Equal("sensor went away", statuses.Last.Error);
@@ -95,6 +98,16 @@ public sealed class RecorderTests : IDisposable
         Assert.Equal(40, store.GetNotes().Count);
     }
 
+    // Waits for the event itself instead of a fixed time: a busy build machine can be many times slower than a PC.
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var waited = Stopwatch.StartNew();
+        while (!condition() && waited.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            await Task.Delay(20);
+        }
+    }
+
     private sealed class FakeSource(int failAfter = int.MaxValue) : IMetricSource
     {
         private int _calls;
@@ -120,6 +133,8 @@ public sealed class RecorderTests : IDisposable
         private readonly ConcurrentQueue<RecorderStatus> _statuses = new();
 
         public RecorderStatus Last => _statuses.Last();
+
+        public RecorderStatus? LastOrNull => _statuses.LastOrDefault();
 
         public void Report(RecorderStatus value) => _statuses.Enqueue(value);
     }

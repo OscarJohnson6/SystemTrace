@@ -747,11 +747,20 @@ public sealed class HistoryStore : IDisposable
                 $"{DatabasePath} was created by a newer SystemTrace (schema {version}); this version understands up to {Migrations.Length}.");
         }
 
-        for (var i = version; i < Migrations.Length; i++)
+        while (version < Migrations.Length)
         {
+            // BeginTransaction takes the write lock, waiting for anyone else who has it. Read the version again once
+            // it's held: on a first launch several connections open the new database at once, and another one may
+            // have done this step while this one waited.
             using var transaction = _connection.BeginTransaction();
-            Execute(Migrations[i]);
-            Execute(string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {i + 1};"));
+            version = (int)Scalar("PRAGMA user_version");
+            if (version < Migrations.Length)
+            {
+                Execute(Migrations[version]);
+                version++;
+                Execute(string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {version};"));
+            }
+
             transaction.Commit();
         }
     }

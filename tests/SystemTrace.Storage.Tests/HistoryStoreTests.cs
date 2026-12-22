@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using SystemTrace.Core.Models;
 
 namespace SystemTrace.Storage.Tests;
@@ -302,4 +303,39 @@ public sealed class HistoryStoreTests : IDisposable
         new FirmwareInfo("American Megatrends Inc.", "3201", new DateOnly(2024, 11, 20)),
         [new MemoryModule("ChannelA-DIMM2", "DDR4", 34359738368, speed, speed, 1200, "Corsair", "EXAMPLE-DDR4-3600")],
         [new GpuInfo("NVIDIA GeForce RTX 4060", "32.0.16.2101", "621.01", new DateOnly(2026, 10, 19))]);
+}
+
+/// <summary>First launch: several parts of the app open the same brand-new database at once.</summary>
+public sealed class HistoryStoreFirstOpenTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("systemtrace-first-open-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public async Task OpeningANewDatabaseFromSeveralThreadsAtOnceSetsItUpOnce()
+    {
+        for (var round = 0; round < 30; round++)
+        {
+            var path = Path.Combine(_folder, $"history-{round}.db");
+            using var start = new Barrier(4);
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Task.Factory.StartNew(
+                () =>
+                {
+                    start.SignalAndWait();
+
+                    // Slightly different starts each round, so some threads arrive while another is partway through.
+                    var arrive = Stopwatch.StartNew();
+                    SpinWait.SpinUntil(() => arrive.Elapsed.TotalMilliseconds >= i * round * 0.25);
+                    using var store = HistoryStore.Open(path);
+                    store.AddNote(DateTimeOffset.Now, $"note {i}");
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default)));
+
+            using var check = HistoryStore.Open(path);
+            Assert.Equal(4, check.GetNotes().Count);
+        }
+    }
 }
