@@ -16,6 +16,9 @@ public static class MetricNames
     public const string MemoryUsed = "memory.used_percent";
     public const string MemoryAvailable = "memory.available_bytes";
 
+    /// <summary>Programs the Linux kernel killed since the previous sample because memory ran out. Linux only.</summary>
+    public const string OomKills = "memory.oom_kills";
+
     /// <summary>The busiest GPU engine type, which is what Task Manager shows as GPU utilization.</summary>
     public const string GpuUtilization = "gpu.utilization_percent";
 
@@ -43,6 +46,7 @@ public static class MetricNames
             case CpuBusiestCore: return new("Busiest CPU core", "%", 1, true, 1);
             case MemoryUsed: return new("Memory in use", "%", 1, true, 2);
             case MemoryAvailable: return new("Memory available", "GiB", GiB, false, 3);
+            case OomKills: return new("Out-of-memory kills", string.Empty, 1, false, 8);
             case GpuUtilization: return new("GPU", "%", 1, true, 4);
             case Gpu3D: return new("GPU 3D engine", "%", 1, true, 5);
             case GpuDedicatedMemory: return new("VRAM in use", "GiB", GiB, false, 6);
@@ -56,6 +60,14 @@ public static class MetricNames
             return kind == "active_percent"
                 ? new($"Disk {disk} active", "%", 1, true, 10 + (number * 2))
                 : new($"Disk {disk} response time", "ms", 1, false, 11 + (number * 2));
+        }
+
+        // Linux names disks instead of numbering them: disk.sda.active_percent, disk.nvme0n1.latency_ms.
+        if (parts is ["disk", var name, "active_percent" or "latency_ms"])
+        {
+            return parts[2] == "active_percent"
+                ? new($"Disk {name} active", "%", 1, true, 500)
+                : new($"Disk {name} response time", "ms", 1, false, 501);
         }
 
         return new(metric, string.Empty, 1, false, 1000);

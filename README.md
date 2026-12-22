@@ -110,6 +110,30 @@ To run the Linux job locally with Docker:
 docker run --rm -v "${PWD}:/src:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c "cp -r /src /w && cd /w && find . -name bin -o -name obj | xargs rm -rf && dotnet test tests/SystemTrace.Core.Tests"
 ```
 
+## The instability lab
+
+```powershell
+./scripts/lab/run.ps1
+```
+
+Runs SystemTrace inside Linux containers that are broken on purpose, and checks that it reports what really happened.
+Needs Docker Desktop. All scenarios run at once, in about half a minute after the first build:
+
+| Scenario | What goes wrong | What SystemTrace must do |
+|---|---|---|
+| `calm` | Nothing | Report no problems |
+| `cpu` | Two workers at full speed | Name the program using the CPU |
+| `memory` | Memory almost full | Show it, measured against the container's own limit |
+| `oom` | A program asks for memory forever | Record that the kernel killed a program, and keep recording |
+| `lies` | `/proc/meminfo` and `/proc/diskstats` hold nonsense | Leave those readings out |
+| `killed` | The recorder is killed mid-recording, as in a power cut | Keep what was saved, marked as not stopped cleanly |
+| `diskfull` | The history's disk fills up | Stop with the reason and a failing exit code |
+
+Containers share one Linux kernel, so failing hardware and kernel crashes need a virtual machine instead.
+
+`systemtrace record --seconds 60` makes such a recording on any machine, without the desktop app. On Linux it covers
+CPU, memory, disks, out-of-memory kills and per-program use; the GPU and the system journal aren't read yet.
+
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 
 Publish a self-contained single file on your development machine; the Pi does not need .NET installed.

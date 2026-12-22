@@ -242,6 +242,11 @@ recordingCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.S
     parseResult.GetValue(historyOption),
     cancellationToken));
 
+var secondsOption = new Option<int?>("--seconds") { Description = "Stop after this many seconds. Omit it to record until Ctrl+C." };
+var recordCommand = new Command("record", "Record hardware load and the busiest programs to the history, without the desktop app.") { secondsOption };
+recordCommand.SetAction((parseResult, cancellationToken) => RecordCommand.RunAsync(
+    parseResult.GetValue(secondsOption), parseResult.GetValue(historyOption), cancellationToken));
+
 // ---- changes ----
 
 var allChangesOption = new Option<bool>("--all") { Description = "Include routine changes: Defender definition updates and Store app updates." };
@@ -322,6 +327,7 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     wipeCommand,
     noteCommand,
     compareCommand,
+    recordCommand,
     recordingCommand,
     changesCommand,
     dumpsCommand,

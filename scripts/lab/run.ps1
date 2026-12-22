@@ -1,0 +1,146 @@
+<#
+.SYNOPSIS
+    The instability lab: runs SystemTrace inside Linux containers that are broken on purpose, and checks that it
+    reports what really happened.
+
+.DESCRIPTION
+    Needs Docker Desktop running and the .NET SDK. All scenarios run at the same time and take about half a minute.
+    Every container has a CPU limit, no network and no extra privileges, and is removed afterwards. All have a memory
+    limit too, except "lies": with one, SystemTrace would read the limit instead of the broken file being tested.
+
+    Containers share one Linux kernel, so this can't imitate failing hardware or a kernel crash; that needs a
+    virtual machine.
+
+.EXAMPLE
+    ./scripts/lab/run.ps1
+.EXAMPLE
+    ./scripts/lab/run.ps1 -Scenario oom,killed
+    Runs two scenarios. The exported recordings are kept in artifacts/lab/out.
+#>
+param(
+    [ValidateSet("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull")]
+    [string[]] $Scenario = @("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull")
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$build = Join-Path $root "artifacts/lab"
+$out = Join-Path $build "out"
+if (Test-Path $build) { Remove-Item -Recurse -Force $build }
+New-Item -ItemType Directory -Force $out | Out-Null
+
+function Write-UnixFile([string] $path, [string] $text) {
+    [IO.File]::WriteAllText($path, $text.Replace("`r", ""))
+}
+
+Write-Host "Building the lab image..."
+dotnet publish (Join-Path $root "src/SystemTrace.Cli") -c Release -r linux-x64 --self-contained false -o (Join-Path $build "app") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Publishing the CLI failed." }
+Copy-Item (Join-Path $PSScriptRoot "Dockerfile") $build
+Write-UnixFile (Join-Path $build "scenario.sh") ([IO.File]::ReadAllText((Join-Path $PSScriptRoot "scenario.sh")))
+docker build -q -t systemtrace-lab $build | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Building the image failed. Is Docker Desktop running?" }
+
+# For "lies": a memory size that isn't a number, more available memory than could exist, and a cut-off disk line.
+$badMemory = Join-Path $build "bad-meminfo"
+$badDisks = Join-Path $build "bad-diskstats"
+Write-UnixFile $badMemory "MemTotal:       banana kB`nMemAvailable:   99999999999999 kB`n"
+Write-UnixFile $badDisks "   8       0 sda 12 garbage`n   8      16 sdb`n"
+
+# Only containers this run creates are ever stopped or removed.
+$run = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+$containers = [ordered]@{}
+$failures = 0
+
+function Assert([string] $name, [string] $what, [bool] $passed, [string] $saw) {
+    if ($passed) {
+        Write-Host ("  PASS  {0,-9} {1} ({2})" -f $name, $what, $saw) -ForegroundColor Green
+    } else {
+        Write-Host ("  FAIL  {0,-9} {1} ({2})" -f $name, $what, $saw) -ForegroundColor Red
+        $script:failures++
+    }
+}
+
+try {
+    foreach ($name in $Scenario) {
+        $limits = @("--network", "none", "--cpus", "2", "--pids-limit", "200")
+        switch ($name) {
+            "memory" { $limits += @("--memory", "256m", "--memory-swap", "256m") }
+            "oom" { $limits += @("--memory", "256m", "--memory-swap", "256m") }
+            "lies" { $limits += @("-v", "${badMemory}:/proc/meminfo:ro", "-v", "${badDisks}:/proc/diskstats:ro") }
+            "diskfull" { $limits += @("--memory", "512m", "--tmpfs", "/data:size=1m") }
+            default { $limits += @("--memory", "512m") }
+        }
+
+        $containers[$name] = "systemtrace-lab-$run-$name"
+        docker run -d --name $containers[$name] @limits systemtrace-lab $name | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Starting '$name' failed." }
+    }
+
+    Write-Host "Running $($Scenario -join ', ')..."
+    # A hang is a failure too, so don't wait forever.
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((docker ps -q --filter "name=systemtrace-lab-$run") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+
+    foreach ($name in $Scenario) {
+        $container = $containers[$name]
+        $file = Join-Path $out "$name.json"
+        $running = (docker inspect -f "{{.State.Running}}" $container) -eq "true"
+        $log = (cmd /c "docker logs $container 2>&1") -join "`n"
+        Write-UnixFile (Join-Path $out "$name.log") $log
+        Assert $name "finishes" (-not $running) $(if ($running) { "still running after 60 s" } else { "done" })
+        cmd /c "docker cp ${container}:/out/recording.json `"$file`" >nul 2>&1"
+        if (-not (Test-Path $file)) {
+            Assert $name "exports a recording" $false "see artifacts/lab/out/$name.log"
+            continue
+        }
+
+        $r = Get-Content -Raw $file | ConvertFrom-Json
+        $metric = @{}
+        foreach ($m in $r.metrics) { $metric[$m.name] = $m }
+        $kills = $metric["memory.oom_kills"]
+        $memory = $metric["memory.used_percent"]
+        $programs = @($r.programs | ForEach-Object { $_.name })
+
+        switch ($name) {
+            "calm" {
+                Assert $name "reports no kills" ($null -ne $kills -and $kills.max -eq 0) "kills: $($kills.max)"
+                Assert $name "memory stays low" ($memory.max -lt 50) "peak $($memory.max)%"
+                Assert $name "ends cleanly" $r.recording.stoppedCleanly "stoppedCleanly: $($r.recording.stoppedCleanly)"
+            }
+            "cpu" {
+                $busiest = $r.programs | Sort-Object averageCpuPercent -Descending | Select-Object -First 1
+                Assert $name "names the program using the CPU" ($busiest.name -like "stress-ng*") "busiest: $($busiest.name), $($busiest.averageCpuPercent)%"
+            }
+            "memory" {
+                Assert $name "sees memory nearly full" ($memory.max -ge 75 -and $memory.max -le 100) "peak $($memory.max)% of the 256 MB limit"
+                Assert $name "reports no kills" ($kills.max -eq 0) "kills: $($kills.max)"
+            }
+            "oom" {
+                Assert $name "reports the kill" ($kills.max -ge 1) "kills: $($kills.max)"
+                Assert $name "keeps recording afterwards" $r.recording.stoppedCleanly "stoppedCleanly: $($r.recording.stoppedCleanly)"
+            }
+            "lies" {
+                $disks = @($metric.Keys | Where-Object { $_ -like "disk.*" })
+                Assert $name "leaves broken memory out" ($null -eq $memory) "memory: $(if ($memory) { "$($memory.max)%" } else { 'left out' })"
+                Assert $name "leaves broken disks out" ($disks.Count -eq 0) "disk metrics: $($disks.Count)"
+                Assert $name "still records the CPU" ($null -ne $metric["cpu.total.utilization_percent"]) "present"
+            }
+            "killed" {
+                $kept = if ($log -match "(\d+) samples and") { [int]$Matches[1] } else { 0 }
+                Assert $name "keeps what was saved" ($kept -ge 8) "$kept samples survived"
+                Assert $name "marks it as not stopped cleanly" (-not $r.recording.stoppedCleanly) "stoppedCleanly: $($r.recording.stoppedCleanly)"
+            }
+            "diskfull" {
+                Assert $name "says why it stopped" ($log -match "Recording (stopped early|failed): .*full" -and $log -match "record exit code: 1") (($log -split "`n" | Select-String "Recording (stopped|failed)|record exit") -join "; ")
+            }
+        }
+    }
+}
+finally {
+    foreach ($container in $containers.Values) { cmd /c "docker rm -f $container >nul 2>&1" }
+}
+
+Write-Host ""
+if ($failures -gt 0) { throw "$failures check(s) failed. Recordings and logs are in artifacts/lab/out." }
+Write-Host "All checks passed. The recordings are in artifacts/lab/out."

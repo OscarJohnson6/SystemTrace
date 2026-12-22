@@ -44,13 +44,17 @@ public static class PlatformServices
         throw Unsupported();
     }
 
-    /// <returns>Null where live recording is not implemented yet (Linux: /proc and /sys support is planned).</returns>
+    /// <returns>Null where live recording isn't supported.</returns>
     public static IMetricSource? CreateMetricSource() =>
-        OperatingSystem.IsWindows() ? new WindowsMetricSource() : null;
+        OperatingSystem.IsWindows() ? new WindowsMetricSource()
+        : OperatingSystem.IsLinux() ? new LinuxMetricSource()
+        : null;
 
     /// <returns>Null where per-program usage isn't implemented yet.</returns>
     public static IProcessSource? CreateProcessSource() =>
-        OperatingSystem.IsWindows() ? new WindowsProcessSource() : null;
+        OperatingSystem.IsWindows() ? new WindowsProcessSource()
+        : OperatingSystem.IsLinux() ? new LinuxProcessSource()
+        : null;
 
     /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>
