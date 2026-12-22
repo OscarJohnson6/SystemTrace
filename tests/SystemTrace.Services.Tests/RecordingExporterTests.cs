@@ -48,7 +48,8 @@ public class RecordingExporterTests
     {
         var session = new RecordingSession(12, Start, null, TimeSpan.FromSeconds(1), 0);
 
-        Assert.Equal("systemtrace-recording-12-20261125-070000.json", RecordingExporter.DefaultFileName(RecordingExportRequest.ForSession(session)));
+        // The name uses local time, so the expected text depends on the time zone of the machine running the test.
+        Assert.Equal($"systemtrace-recording-12-{Start.LocalDateTime:yyyyMMdd-HHmmss}.json", RecordingExporter.DefaultFileName(RecordingExportRequest.ForSession(session)));
     }
 
     private static MetricSample Sample(int second, params (string Metric, double Value)[] values) =>
