@@ -4,8 +4,18 @@ Cross-platform (Windows and Debian-family Linux) system diagnostics: identify th
 machine, collect evidence of failures, correlate events chronologically, and export
 structured reports.
 
-SystemTrace is **read-only**: it does not modify your system, and it makes no network
-connections by default. Anything a platform doesn't report is shown as `Unavailable`
+```powershell
+dotnet run --project src/SystemTrace.Desktop
+```
+
+That starts the app from the source code (needs the .NET 10 SDK).
+
+<!-- Oscar: your story goes here, in your own words. Why you built this, what it found for you, what you think of it.
+     This comment isn't shown on GitHub. -->
+
+SystemTrace is **read-only**: it does not modify your system. It needs no administrator rights except to read
+crash dumps, which it asks for at that moment. The only thing it downloads is Windows' symbol files from Microsoft,
+when you analyze crash dumps, plus WinDbg if you choose to install it. Anything a platform doesn't report is shown as `Unavailable`
 rather than guessed.
 
 > Early development. Currently implemented:
@@ -104,13 +114,14 @@ A `.sha256` file is written beside the zip. To check a download, compare it with
 
 - **Every push and pull request:** builds everything and runs all tests on Windows, and runs the Core, Storage and
   Linux tests on Linux. The Linux job proves those layers contain no Windows-only code.
-- **A version tag** (`git tag v0.1.0`, then `git push --tags`): after both test jobs pass, packages the zip with
+  GitHub's Windows machines run as administrator, so a green run there doesn't prove something works without those rights.
+- **A version tag** (`git tag v1.2.1`, then `git push --tags`): after both test jobs pass, packages the zip with
   `scripts/publish.ps1` and attaches it to a GitHub release. The tag must match `<Version>` in `Directory.Build.props`.
 
 To run the Linux job locally with Docker:
 
 ```powershell
-docker run --rm -v "${PWD}:/src:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c "cp -r /src /w && cd /w && find . -name bin -o -name obj | xargs rm -rf && dotnet test tests/SystemTrace.Core.Tests"
+docker run --rm --user app -v "${PWD}:/src:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c "mkdir /tmp/w && tar -C /src --exclude=bin --exclude=obj --exclude=artifacts --exclude=.git -c . | tar -C /tmp/w -x && cd /tmp/w && dotnet test tests/SystemTrace.Linux.Tests"
 ```
 
 ## The instability lab
@@ -131,6 +142,12 @@ Needs Docker Desktop. All scenarios run at once, in about half a minute after th
 | `lies` | `/proc/meminfo` and `/proc/diskstats` hold nonsense | Leave those readings out |
 | `killed` | The recorder is killed mid-recording, as in a power cut | Keep what was saved, marked as not stopped cleanly |
 | `diskfull` | The history's disk fills up | Stop with the reason and a failing exit code |
+| `denied` | The history folder belongs to another user | Refuse with the reason, not claim it recorded |
+| `stranger` | Another user's program writes to disk | Say that program's disk use is unknown, not 0 |
+
+Every container runs as an ordinary user with no Linux capabilities, no network and no folders of this PC (except two
+read-only files for `lies`), and the lab checks that from inside each one. Root ignores file permissions, so a test run
+as root can pass where a real user would be refused.
 
 Containers share one Linux kernel, so failing hardware and kernel crashes need a virtual machine instead.
 

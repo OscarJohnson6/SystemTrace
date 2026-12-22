@@ -8,15 +8,15 @@ namespace SystemTrace.Linux;
 
 /// <summary>Reads per-program usage from /proc/[pid]. GPU use isn't read on Linux yet.</summary>
 /// <remarks>
-/// Linux lets only root (or the same user) read another process's I/O and nothing says "unknown" in a program's disk
-/// figure, so without root the disk column covers only your own programs. CPU and memory are readable for all.
+/// Linux lets only root (or the same user) read another process's I/O, so without root other users' programs have an
+/// unknown (null) disk figure, not 0. CPU and memory are readable for all.
 /// </remarks>
 [SupportedOSPlatform("linux")]
 public sealed class LinuxProcessSource : IProcessSource
 {
     private readonly record struct ProcessKey(int Pid, ulong StartTicks);
 
-    private readonly record struct Reading(string Name, ulong CpuTicks, ulong PrivateBytes, ulong IoBytes);
+    private readonly record struct Reading(string Name, ulong CpuTicks, ulong PrivateBytes, ulong? IoBytes);
 
     private Dictionary<ProcessKey, Reading>? _previous;
     private ulong _previousTotal;
@@ -49,7 +49,10 @@ public sealed class LinuxProcessSource : IProcessSource
                 g.Count(),
                 Math.Min(100, 100.0 * g.Sum(p => Increase(before.GetValueOrDefault(p.Key).CpuTicks, p.Value.CpuTicks)) / totalTicks),
                 (long)g.Sum(p => (double)p.Value.PrivateBytes),
-                g.Sum(p => Increase(before.GetValueOrDefault(p.Key).IoBytes, p.Value.IoBytes)) / seconds))
+                // One unreadable process makes the program's total unknown; a partial sum would look like a real one.
+                g.Any(p => p.Value.IoBytes is null)
+                    ? null
+                    : g.Sum(p => Increase(before.GetValueOrDefault(p.Key).IoBytes ?? 0, p.Value.IoBytes ?? 0)) / seconds))
             .ToList();
     }
 
@@ -71,12 +74,12 @@ public sealed class LinuxProcessSource : IProcessSource
                 && MetricParsers.ParseProcess(stat) is { } process)
             {
                 var status = SysFs.ReadOrNull($"{folder}/status") ?? string.Empty;
-                var io = SysFs.ReadOrNull($"{folder}/io") ?? string.Empty;
+                var io = SysFs.ReadOrNull($"{folder}/io");
                 result[new ProcessKey(pid, process.StartTicks)] = new Reading(
                     process.Name,
                     process.CpuTicks,
                     MetricParsers.ParseKibibytes(status, "RssAnon") ?? 0, // Kernel threads have no memory of their own.
-                    unchecked((MetricParsers.ParseColonNumber(io, "rchar") ?? 0) + (MetricParsers.ParseColonNumber(io, "wchar") ?? 0)));
+                    io is null ? null : MetricParsers.ParseColonNumber(io, "rchar") + MetricParsers.ParseColonNumber(io, "wchar"));
             }
         }
 

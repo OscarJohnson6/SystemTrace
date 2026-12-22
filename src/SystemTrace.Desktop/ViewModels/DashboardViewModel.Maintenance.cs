@@ -27,6 +27,12 @@ public sealed partial class DashboardViewModel
 
     public string HistoryPath => _historyPath;
 
+    /// <summary>Opened with --history-db: nothing done here touches the real history, so the window says so.</summary>
+    public bool IsTestDatabase =>
+        !string.Equals(Path.GetFullPath(_historyPath), Path.GetFullPath(HistoryStore.DefaultPath), StringComparison.OrdinalIgnoreCase);
+
+    public string WindowTitle => IsTestDatabase ? "SystemTrace (test database)" : "SystemTrace";
+
     [ObservableProperty]
     public partial bool IsWipeOpen { get; set; }
 

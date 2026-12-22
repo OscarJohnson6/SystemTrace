@@ -25,6 +25,17 @@ public class ProcessAnalysisTests
     }
 
     [Fact]
+    public void DiskUseThatCouldNotBeReadStaysUnknownInsteadOfZero()
+    {
+        var samples = new[] { new ProcessSample(Start, [Usage("other-users-app", cpu: 5, memory: 10) with { DiskBytesPerSecond = null }, Usage("quiet", cpu: 1, memory: 10)]) };
+
+        var summaries = ProcessAnalysis.Summarize(samples);
+
+        Assert.Null(summaries[0].AverageDiskBytesPerSecond);
+        Assert.Equal(0, summaries[1].AverageDiskBytesPerSecond);
+    }
+
+    [Fact]
     public void SummaryAveragesOverEveryReadingAndFindsPeaks()
     {
         var samples = new[]

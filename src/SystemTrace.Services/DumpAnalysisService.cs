@@ -42,13 +42,13 @@ public static class DumpAnalysisService
 
     public static string SymbolCache(string historyPath) => Path.Combine(DataFolder(historyPath), "symbols");
 
-    /// <summary>The app's half of the elevated copy: true (with the exit code) if this process was started only to copy dumps.</summary>
+    /// <summary>The app's half of the elevated copy: true (with the exit code) if this process was started only to read dumps.</summary>
     public static bool TryRunElevatedHelper(string[] args, out int exitCode)
     {
         exitCode = 0;
-        if (OperatingSystem.IsWindows() && args is [DumpCopier.ElevatedSwitch, var destination])
+        if (OperatingSystem.IsWindows() && args is [DumpCopier.ElevatedSwitch, var pipeName])
         {
-            exitCode = DumpCopier.RunElevatedCopy(destination);
+            exitCode = DumpCopier.RunElevatedHelper(pipeName);
             return true;
         }
 

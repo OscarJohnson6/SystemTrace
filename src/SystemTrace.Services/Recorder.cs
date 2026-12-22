@@ -102,11 +102,21 @@ public sealed class Recorder : IDisposable
         await _loop.ConfigureAwait(false);
     }
 
-    /// <summary>Synchronous stop for app shutdown, where there is no way to await.</summary>
+    /// <summary>
+    /// Synchronous stop for app shutdown, where there is no way to await. Never throws: a recording that failed has
+    /// already said so through its status and <see cref="StopAsync"/>.
+    /// </summary>
     public void Dispose()
     {
         _stop?.Cancel();
-        _loop?.Wait(TimeSpan.FromSeconds(5));
+        try
+        {
+            _loop?.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+        }
+
         _stop?.Dispose();
     }
 
@@ -123,7 +133,7 @@ public sealed class Recorder : IDisposable
         DateTimeOffset? savedAt = null;
         string? error = null;
 
-        using var store = HistoryStore.Open(_historyPath);
+        using var store = OpenOrReport();
         var session = store.StartRecordingSession(startedAt, Interval);
         store.PruneSamples(startedAt - Retention);
         Report(true, null);
@@ -202,6 +212,20 @@ public sealed class Recorder : IDisposable
             }
 
             Report(false, stoppedAt);
+        }
+
+        HistoryStore OpenOrReport()
+        {
+            try
+            {
+                return HistoryStore.Open(_historyPath);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Report(false, DateTimeOffset.Now);
+                throw;
+            }
         }
 
         void Report(bool recording, DateTimeOffset? stopped) =>

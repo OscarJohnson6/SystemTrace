@@ -1,0 +1,45 @@
+# Notes for AI assistants (and new contributors)
+
+SystemTrace collects evidence about a PC (logs, crashes, dumps, load, inventory), keeps it in a local database, and
+connects it over time. C# on .NET 10, Avalonia for the window, SQLite for storage. `README.md` covers what it does.
+
+## Commands
+
+```powershell
+dotnet run --project src/SystemTrace.Desktop -- --history-db test.db   # the app, on a throwaway database
+dotnet run --project src/SystemTrace.Cli -- --help                     # the command line
+dotnet test                                                            # every test (Windows)
+./scripts/lab/run.ps1                                                  # broken-on-purpose Linux containers (needs Docker)
+./scripts/publish.ps1                                                  # the shareable zip
+```
+
+## Structure
+
+| Project | Job | May use |
+|---|---|---|
+| `SystemTrace.Core` | Models and analysis. No files, no OS calls, so it's tested with made-up data | Nothing else here |
+| `SystemTrace.Windows`, `SystemTrace.Linux` | Read one operating system | Core |
+| `SystemTrace.Storage` | The SQLite history. `HistoryStore.cs` holds every query and the migrations | Core |
+| `SystemTrace.Services` | Combines the above: recorder, deep scan, dump analysis, exports | All of the above |
+| `SystemTrace.Desktop`, `SystemTrace.Cli` | Show it. Anything both need belongs in Services | Services |
+
+## Rules
+
+1. **Never invent data.** What can't be read is `null` and shown as unavailable, never `0` or a guess.
+2. **Never test on the real database** (`%LOCALAPPDATA%\SystemTrace`). Pass `--history-db`; the window then says "Test database".
+3. **No real personal data in the repository**: no computer names, user names or hardware from a real PC, also not in tests.
+4. **Least privilege.** The app runs without administrator rights. The one exception, `DumpCopier`, only reads crash dumps
+   and hands them over a pipe. Don't add writing, or input it acts on, to that helper.
+5. **Tests don't assume rights.** Lab containers run as an ordinary user with no capabilities and check that from inside.
+   A check must fail when the thing it tests is broken: try it once before trusting it.
+6. **Every export goes through `ExportFile`**, so hiding names can't be forgotten.
+7. **Migrations are only ever added**, at the end of the list in `HistoryStore`. Never edit an old one.
+8. A crash next to a change is a lead, not proof. Word findings that way.
+
+## Versions
+
+0.x was the command-line start and 1.0 the desktop app. The second number goes up for a substantial batch of features, the
+third for fixes. A fix for an older problem still gets the next number; its notes say which version the problem came from.
+2.0 is the redesigned window plus finished Debian support. Group work into few commits, and tag only a real release.
+
+Warnings are errors. Comments say why, not what.

@@ -44,7 +44,8 @@ public static class DebuggerInstaller
                 // Through cmd so the window stays open at the end ("pause") and the result can be read.
                 process = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "cmd.exe",
+                    // The full path: a bare "cmd.exe" could run a file of that name from the current folder.
+                    FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
                     Arguments = $"/c \"{WingetCommand} & pause\"",
                     UseShellExecute = true,
                 });

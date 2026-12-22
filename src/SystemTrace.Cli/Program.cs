@@ -337,4 +337,17 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     historyCommand,
 };
 
-return await rootCommand.Parse(args).InvokeAsync();
+try
+{
+    return await rootCommand.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+{
+    // Expected on some PCs (a file or folder this user may not use): the reason is enough, a stack trace isn't.
+    await Console.Error.WriteLineAsync(ex.Message);
+    return 1;
+}
+catch (OperationCanceledException)
+{
+    return 1; // Ctrl+C.
+}

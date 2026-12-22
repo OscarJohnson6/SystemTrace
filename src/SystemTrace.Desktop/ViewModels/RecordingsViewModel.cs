@@ -421,7 +421,7 @@ public sealed record ProcessRow(
     double PeakCpu,
     string PeakCpuAt,
     long PeakMemory,
-    double AverageDisk,
+    double? AverageDisk,
     double? AverageGpu,
     double? PeakGpu,
     long? PeakVram)
@@ -432,7 +432,12 @@ public sealed record ProcessRow(
 
     public string PeakMemoryText => Bytes(PeakMemory);
 
-    public string AverageDiskText => AverageDisk < 1024 ? "0" : $"{Bytes((long)AverageDisk)}/s";
+    public string AverageDiskText => AverageDisk switch
+    {
+        null => string.Empty,
+        < 1024 => "0",
+        { } bytes => $"{Bytes((long)bytes)}/s",
+    };
 
     public string AverageGpuText => AverageGpu is { } gpu ? Percent(gpu) : string.Empty;
 

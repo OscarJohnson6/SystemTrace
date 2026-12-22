@@ -159,14 +159,40 @@ public sealed class HistoryStore : IDisposable
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SystemTrace", "history.db");
 
+    /// <exception cref="IOException">The database can't be opened or written, with a message fit to show the user.</exception>
     public static HistoryStore Open(string path)
     {
         var fullPath = Path.GetFullPath(path);
+        try
+        {
+            return OpenCore(fullPath);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SqliteException { SqliteErrorCode: CannotOpen or ReadOnly })
+        {
+            throw new IOException($"Can't open the history database {fullPath}. Check that you're allowed to write to that folder.", ex);
+        }
+    }
+
+    // SQLite's result codes: https://www.sqlite.org/rescode.html
+    private const int ReadOnly = 8;
+    private const int CannotOpen = 14;
+
+    private static HistoryStore OpenCore(string fullPath)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
         // No pooling: the file is released as soon as the store is disposed.
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = fullPath, Pooling = false }.ToString());
-        connection.Open();
+        try
+        {
+            connection.Open();
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+
         var store = new HistoryStore(connection, fullPath);
         try
         {

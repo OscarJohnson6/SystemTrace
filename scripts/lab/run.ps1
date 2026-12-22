@@ -5,8 +5,9 @@
 
 .DESCRIPTION
     Needs Docker Desktop running and the .NET SDK. All scenarios run at the same time and take about half a minute.
-    Every container has a CPU limit, no network and no extra privileges, and is removed afterwards. All have a memory
-    limit too, except "lies": with one, SystemTrace would read the limit instead of the broken file being tested.
+    Every container runs as an ordinary user with no Linux capabilities, no network, no folders of this PC (except two
+    read-only files for "lies") and a CPU limit, and is removed afterwards. The lab checks all of that from inside
+    each container, so a test can't pass because of rights a real user wouldn't have. All have a memory limit too, except "lies": with one, SystemTrace would read the limit instead of the broken file being tested.
 
     Containers share one Linux kernel, so this can't imitate failing hardware or a kernel crash; that needs a
     virtual machine.
@@ -18,8 +19,8 @@
     Runs two scenarios. The exported recordings are kept in artifacts/lab/out.
 #>
 param(
-    [ValidateSet("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull")]
-    [string[]] $Scenario = @("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull")
+    [ValidateSet("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")]
+    [string[]] $Scenario = @("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")
 )
 
 $ErrorActionPreference = "Stop"
@@ -63,18 +64,22 @@ function Assert([string] $name, [string] $what, [bool] $passed, [string] $saw) {
 
 try {
     foreach ($name in $Scenario) {
-        $limits = @("--network", "none", "--cpus", "2", "--pids-limit", "200")
+        $limits = @("--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--cpus", "2", "--pids-limit", "200")
         switch ($name) {
             "memory" { $limits += @("--memory", "256m", "--memory-swap", "256m") }
             "oom" { $limits += @("--memory", "256m", "--memory-swap", "256m") }
             "lies" { $limits += @("-v", "${badMemory}:/proc/meminfo:ro", "-v", "${badDisks}:/proc/diskstats:ro") }
-            "diskfull" { $limits += @("--memory", "512m", "--tmpfs", "/data:size=1m") }
+            "diskfull" { $limits += @("--memory", "512m", "--tmpfs", "/data:size=1m,mode=1777") }
             default { $limits += @("--memory", "512m") }
         }
 
         $containers[$name] = "systemtrace-lab-$run-$name"
         docker run -d --name $containers[$name] @limits systemtrace-lab $name | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Starting '$name' failed." }
+        if ($name -eq "stranger") {
+            docker exec -d --user stranger -w /tmp $containers[$name] stress-ng --quiet --hdd 1 --hdd-bytes 32M --timeout 20 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Starting the other user's program failed." }
+        }
     }
 
     Write-Host "Running $($Scenario -join ', ')..."
@@ -89,6 +94,22 @@ try {
         $log = (cmd /c "docker logs $container 2>&1") -join "`n"
         Write-UnixFile (Join-Path $out "$name.log") $log
         Assert $name "finishes" (-not $running) $(if ($running) { "still running after 60 s" } else { "done" })
+
+        # The isolation itself: without this, a check could pass only because the container had more rights than a user.
+        $isolated = $log -match "(?m)^uid: 5001\s*$" -and $log -match "CapEff:\s+0+\s" -and $log -match "CapBnd:\s+0+\s" `
+            -and $log -match "NoNewPrivs:\s+1" -and $log -match "network routes: 0"
+        Assert $name "runs without special rights" $isolated "ordinary user, no capabilities, no network"
+        Assert $name "never crashes" ($log -notmatch "Unhandled exception") "no unhandled exception"
+        $mounts = @((docker inspect -f "{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}" $container).Trim() -split " " | Where-Object { $_ })
+        $expected = if ($name -eq "lies") { @("/proc/diskstats:false", "/proc/meminfo:false") } else { @() }
+        Assert $name "sees only the expected folders" ((($mounts | Sort-Object) -join " ") -eq ($expected -join " ")) "from this PC: $(if ($mounts) { $mounts -join ', ' } else { 'none' })"
+
+        if ($name -eq "denied") {
+            Assert $name "refuses, with the reason" ($log -match "Recording (failed|stopped early): \S+" -and $log -match "record exit code: 1" -and $log -notmatch "Recorded \d+ samples, [1-9]") `
+                (($log -split "`n" | Select-String "Recording (stopped|failed)|record exit") -join "; ")
+            continue
+        }
+
         cmd /c "docker cp ${container}:/out/recording.json `"$file`" >nul 2>&1"
         if (-not (Test-Path $file)) {
             Assert $name "exports a recording" $false "see artifacts/lab/out/$name.log"
@@ -120,7 +141,16 @@ try {
                 Assert $name "reports the kill" ($kills.max -ge 1) "kills: $($kills.max)"
                 Assert $name "keeps recording afterwards" $r.recording.stoppedCleanly "stoppedCleanly: $($r.recording.stoppedCleanly)"
             }
+            "stranger" {
+                # Its disk use must be unknown (null), not 0, while this user's own programs still have a figure.
+                $other = $r.programs | Where-Object { $_.name -like "stress-ng*" -and $_.averageCpuPercent -gt 0 } | Select-Object -First 1
+                $own = $r.programs | Where-Object { $_.name -eq "systemtrace" } | Select-Object -First 1
+                Assert $name "sees the other user's program" ($null -ne $other) "$($other.name), $($other.averageCpuPercent)% CPU"
+                Assert $name "says its disk use is unknown" ($null -ne $other -and $null -eq $other.averageDiskBytesPerSecond) "disk: $(if ($null -eq $other.averageDiskBytesPerSecond) { 'unknown' } else { $other.averageDiskBytesPerSecond })"
+                Assert $name "still measures its own disk use" ($null -ne $own.averageDiskBytesPerSecond) "disk: $($own.averageDiskBytesPerSecond)"
+            }
             "lies" {
+                Assert $name "really had broken files" ($log -match "banana" -and $log -match "garbage") "banana, garbage"
                 $disks = @($metric.Keys | Where-Object { $_ -like "disk.*" })
                 Assert $name "leaves broken memory out" ($null -eq $memory) "memory: $(if ($memory) { "$($memory.max)%" } else { 'left out' })"
                 Assert $name "leaves broken disks out" ($disks.Count -eq 0) "disk metrics: $($disks.Count)"
@@ -129,7 +159,7 @@ try {
             "killed" {
                 $kept = if ($log -match "(\d+) samples and") { [int]$Matches[1] } else { 0 }
                 Assert $name "keeps what was saved" ($kept -ge 8) "$kept samples survived"
-                Assert $name "marks it as not stopped cleanly" (-not $r.recording.stoppedCleanly) "stoppedCleanly: $($r.recording.stoppedCleanly)"
+                Assert $name "marks it as not stopped cleanly" ($r.recording.stoppedCleanly -eq $false) "stoppedCleanly: $($r.recording.stoppedCleanly)"
             }
             "diskfull" {
                 Assert $name "says why it stopped" ($log -match "Recording (stopped early|failed): .*full" -and $log -match "record exit code: 1") (($log -split "`n" | Select-String "Recording (stopped|failed)|record exit") -join "; ")

@@ -16,6 +16,19 @@ public sealed class RecorderTests : IDisposable
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     [Fact]
+    public async Task AHistoryThatCannotBeOpenedIsReportedAndClosingStillWorks()
+    {
+        Directory.CreateDirectory(DatabasePath); // A folder where the file should be, so opening must fail.
+        var recorder = new Recorder(DatabasePath, () => throw new InvalidOperationException("never reached"), progress: null);
+        recorder.Start();
+
+        var error = await Assert.ThrowsAsync<IOException>(recorder.StopAsync);
+
+        Assert.Contains(DatabasePath, error.Message, StringComparison.Ordinal);
+        recorder.Dispose(); // Must not throw the same error again.
+    }
+
+    [Fact]
     public async Task EverySampleIsSavedWhenRecordingStops()
     {
         var statuses = new StatusLog();

@@ -12,7 +12,7 @@ public sealed record ProcessSummary(
     double PeakCpuPercent,
     DateTimeOffset PeakCpuAt,
     long PeakPrivateBytes,
-    double AverageDiskBytesPerSecond,
+    double? AverageDiskBytesPerSecond,
     double? AverageGpuPercent,
     double? PeakGpuPercent,
     long? PeakGpuDedicatedBytes);
@@ -34,7 +34,7 @@ public static class ProcessAnalysis
 
         return Top(p => p.CpuPercent)
             .Concat(Top(p => p.PrivateBytes))
-            .Concat(Top(p => p.DiskBytesPerSecond))
+            .Concat(Top(p => p.DiskBytesPerSecond ?? 0))
             .Concat(Top(p => p.GpuPercent ?? 0))
             .Concat(Top(p => p.GpuDedicatedBytes ?? 0))
             .Distinct()
@@ -56,6 +56,7 @@ public static class ProcessAnalysis
             .Select(g =>
             {
                 var peakCpu = g.MaxBy(x => x.Usage.CpuPercent);
+                var disk = g.Where(x => x.Usage.DiskBytesPerSecond is not null).Select(x => x.Usage.DiskBytesPerSecond!.Value).ToList();
                 var gpu = g.Where(x => x.Usage.GpuPercent is not null).Select(x => x.Usage.GpuPercent!.Value).ToList();
                 var vram = g.Where(x => x.Usage.GpuDedicatedBytes is not null).Select(x => x.Usage.GpuDedicatedBytes!.Value).ToList();
                 return new ProcessSummary(
@@ -65,7 +66,7 @@ public static class ProcessAnalysis
                     peakCpu.Usage.CpuPercent,
                     peakCpu.Timestamp,
                     g.Max(x => x.Usage.PrivateBytes),
-                    g.Sum(x => x.Usage.DiskBytesPerSecond) / samples.Count,
+                    disk.Count == 0 ? null : disk.Sum() / samples.Count,
                     gpu.Count == 0 ? null : gpu.Sum() / samples.Count,
                     gpu.Count == 0 ? null : gpu.Max(),
                     vram.Count == 0 ? null : vram.Max());

@@ -4,7 +4,7 @@
         xmlns:controls="using:SystemTrace.Desktop.Controls"
         x:Class="SystemTrace.Desktop.Views.MainWindow"
         x:DataType="vm:DashboardViewModel"
-        Title="SystemTrace"
+        Title="{Binding WindowTitle}"
         Width="1320" Height="880" MinWidth="980" MinHeight="600"
         Background="{DynamicResource PageBrush}">
   <!--
@@ -74,7 +74,13 @@
       <!-- Header: title, summary, filters and refresh. -->
       <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,0,16">
         <StackPanel>
-          <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="SystemTrace" FontSize="26" FontWeight="SemiBold" />
+            <Border Background="#8A5A00" CornerRadius="4" Padding="8,3" VerticalAlignment="Center"
+                    IsVisible="{Binding IsTestDatabase}" ToolTip.Tip="{Binding HistoryPath}">
+              <TextBlock Text="Test database" Foreground="White" FontWeight="SemiBold" />
+            </Border>
+          </StackPanel>
           <SelectableTextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
         </StackPanel>
         <!-- Only the dashboard uses the period and "show resolved", so they're only shown there. -->
