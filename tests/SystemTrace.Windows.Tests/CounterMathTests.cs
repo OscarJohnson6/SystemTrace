@@ -14,6 +14,13 @@ public class CounterMathTests
     }
 
     [Fact]
+    public void DiskThatCompletedNothingHasNoResponseTime()
+    {
+        Assert.Null(CounterMath.LatencyMs(0, transfersPerSecond: 0));
+        Assert.Equal(2.5, CounterMath.LatencyMs(0.0025, transfersPerSecond: 40));
+    }
+
+    [Fact]
     public void ProcessGpuIsTheBusiestEngineTypeAfterAddingItsEnginesOfThatType()
     {
         var instances = new Dictionary<string, double>

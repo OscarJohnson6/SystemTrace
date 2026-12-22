@@ -40,6 +40,13 @@ internal static class CounterMath
     /// <summary>"% Idle Time" can exceed 100 or dip below 0 from rounding between readings; active time is clamped to 0–100.</summary>
     public static double ActivePercent(double idlePercent) => Math.Clamp(100 - idlePercent, 0, 100);
 
+    /// <summary>
+    /// Average time per read or write. Windows reports 0 when the disk completed none, but then there is nothing to
+    /// average, so it's null rather than an instant response.
+    /// </summary>
+    public static double? LatencyMs(double secondsPerTransfer, double transfersPerSecond) =>
+        transfersPerSecond > 0 ? secondsPerTransfer * 1000 : null;
+
     /// <summary>"Process" instances are named "chrome", "chrome#1", "chrome#2"...; the program is the part before '#'.</summary>
     public static string ProcessName(string instanceName)
     {

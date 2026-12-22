@@ -48,20 +48,22 @@ public class ProcParsersTests
         Assert.Equal("AMD Ryzen 7 5800X 8-Core Processor", ProcParsers.ParseCpuModel(cpuinfo));
     }
 
-    [Fact]
-    public void CpuModelIsUnavailableOnArmWhichHasNoModelName()
+    [Theory]
+    [InlineData("0xd0b", "ARM Cortex-A76")]
+    [InlineData("0xfff", null)] // A core SystemTrace doesn't know is unavailable, not guessed.
+    public void ArmCpuIsNamedFromItsPartNumber(string part, string? expected)
     {
         // Raspberry Pi 5: the "Model" line is the board, not the CPU, so it must not be used.
-        const string cpuinfo = """
+        var cpuinfo = $"""
             processor	: 0
             BogoMIPS	: 108.00
             CPU implementer	: 0x41
-            CPU part	: 0xd0b
+            CPU part	: {part}
 
             Model		: Raspberry Pi 5 Model B Rev 1.0
             """;
 
-        Assert.Null(ProcParsers.ParseCpuModel(cpuinfo));
+        Assert.Equal(expected, ProcParsers.ParseCpuModel(cpuinfo));
     }
 
     [Fact]

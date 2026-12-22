@@ -15,7 +15,8 @@ internal static class DumpsCommands
         using var store = History.Open(historyPath);
         var events = store.GetEvents();
         var crashes = EventAnalyzer.Analyze(events).Crashes;
-        var entries = DumpMatching.Match(crashes, PlatformServices.ListCrashDumps() ?? []);
+        var onDisk = PlatformServices.ListCrashDumps();
+        var entries = DumpMatching.Match(crashes, onDisk ?? []);
         var analyses = store.GetDumpAnalyses().ToDictionary(a => a.FileName, StringComparer.OrdinalIgnoreCase);
 
         // Copies kept by SystemTrace whose original Windows has deleted, and no crash in the history names.
@@ -24,7 +25,7 @@ internal static class DumpsCommands
 
         if (entries.Count == 0 && orphans.Count == 0)
         {
-            Console.WriteLine("No crash dumps found.");
+            Console.WriteLine(onDisk is null ? "Crash dumps can't be listed on this system yet, so there may be some." : "No crash dumps found.");
             return 0;
         }
 

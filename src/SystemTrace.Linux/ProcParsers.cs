@@ -41,11 +41,18 @@ internal static class ProcParsers
     }
 
     /// <summary>
-    /// Returns the x86 "model name" from /proc/cpuinfo. ARM kernels (including the
-    /// Raspberry Pi) don't report a model name, so this returns null there.
+    /// Returns the x86 "model name" from /proc/cpuinfo. ARM kernels give ID numbers instead, which lscpu turns into
+    /// names; the Raspberry Pi's 64-bit cores are named here the same way, and any other ARM core stays null.
     /// </summary>
     public static string? ParseCpuModel(string contents) =>
-        FindColonValue(contents, "model name");
+        FindColonValue(contents, "model name")
+        ?? (FindColonValue(contents, "CPU implementer"), FindColonValue(contents, "CPU part")) switch
+        {
+            ("0x41", "0xd03") => "ARM Cortex-A53", // Raspberry Pi 3
+            ("0x41", "0xd08") => "ARM Cortex-A72", // Raspberry Pi 4
+            ("0x41", "0xd0b") => "ARM Cortex-A76", // Raspberry Pi 5
+            _ => null,
+        };
 
     /// <summary>Returns MemTotal from /proc/meminfo in bytes (the file reports kB, meaning KiB).</summary>
     public static ulong? ParseMemTotalBytes(string contents)

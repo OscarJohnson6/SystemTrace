@@ -711,6 +711,11 @@
             <Border Classes="card">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Saved scans" />
+                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10"
+                            IsVisible="{Binding ScanFailure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  <SelectableTextBlock Classes="critical" Text="{Binding ScanFailure}" TextWrapping="Wrap" />
+                  <Button Content="OK" Command="{Binding DismissScanFailureCommand}" ToolTip.Tip="Remove this message" />
+                </StackPanel>
                 <TextBlock DockPanel.Dock="Top" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasScans}"
                            Text="No scans yet. Each scan is kept, so you can see what was installed on any scanned date." />
                 <ListBox ItemsSource="{Binding Scans}" SelectedItem="{Binding SelectedScan}" Background="Transparent">

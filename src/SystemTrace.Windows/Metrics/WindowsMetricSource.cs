@@ -79,11 +79,13 @@ public sealed class WindowsMetricSource : IMetricSource
             }
         }
 
+        var transfers = disk.GetValueOrDefault("Disk Transfers/sec") ?? [];
         foreach (var (instance, seconds) in disk.GetValueOrDefault("Avg. Disk sec/Transfer") ?? [])
         {
-            if (CounterMath.DiskNumber(instance) is { } number)
+            if (CounterMath.DiskNumber(instance) is { } number
+                && CounterMath.LatencyMs(seconds, transfers.GetValueOrDefault(instance)) is { } latency)
             {
-                values[MetricNames.DiskLatency(number)] = seconds * 1000;
+                values[MetricNames.DiskLatency(number)] = latency;
             }
         }
     }

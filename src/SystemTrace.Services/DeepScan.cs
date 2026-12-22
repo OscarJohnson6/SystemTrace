@@ -66,14 +66,14 @@ public static class DeepScan
         var inventoryTask = Task.Run(() => CollectInventory(windowsVersion, inventoryProgress, cancellationToken), cancellationToken);
         var dumpTask = options.AnalyzeDumps
             ? Task.Run(
-                async () =>
+                () => DumpsOrProblemAsync(async () =>
                 {
                     using var dumpStore = HistoryStore.Open(historyPath);
                     var status = DumpAnalysisService.GetStatus(dumpStore);
                     var copyEngine = status.Debugger is { WinDbgPackageFolder: not null };
-                    return (DumpAnalysisRun?)await DumpAnalysisService.RunAsync(
+                    return await DumpAnalysisService.RunAsync(
                         dumpStore, copyEngine, options.UseSymbolServer, reanalyze: false, dumpProgress, cancellationToken);
-                },
+                }),
                 cancellationToken)
             : Task.FromResult<DumpAnalysisRun?>(null);
 
@@ -84,6 +84,24 @@ public static class DeepScan
         var saved = store.SaveInventory(inventory);
         var comparison = Compare(store, saved.Id)!;
         return new DeepScanResult(saved, inventory, comparison.Previous, comparison.Differences, await dumpTask);
+    }
+
+    /// <summary>
+    /// The inventory doesn't depend on the dumps, so a failure there is reported beside the saved inventory instead of
+    /// discarding it. Cancelling still stops the whole scan.
+    /// </summary>
+    internal static async Task<DumpAnalysisRun?> DumpsOrProblemAsync(Func<Task<DumpAnalysisRun>> analyze)
+    {
+        try
+        {
+            return await analyze();
+        }
+#pragma warning disable CA1031 // Any failure is shown to the user as this part's problem.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return new DumpAnalysisRun(0, 0, $"The analysis failed: {ex.Message}");
+        }
     }
 
     /// <summary>A saved scan compared with the one before it; null if there's no scan with that id.</summary>

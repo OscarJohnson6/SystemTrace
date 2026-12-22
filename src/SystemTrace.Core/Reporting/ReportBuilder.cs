@@ -13,6 +13,7 @@ public static class ReportBuilder
     {
         ["null"] = "A null value means the operating system did not report it. SystemTrace never estimates or invents missing values.",
         ["eventSources"] = "Every log SystemTrace tried to read and the outcome. A log that could not be read is not evidence that nothing happened.",
+        ["eventSources.eventCount"] = "Records read from that log for this report. Records read earlier come from the saved history and aren't counted again, so 0 means nothing new, not an empty log.",
         ["detectedAt"] = "When Windows recorded the incident, normally during the boot after the failure. The failure itself happened shortly before.",
         ["evidence"] = "The original log records grouped into an incident, with their record IDs, so each finding can be checked in Event Viewer.",
         ["grouping"] = string.Create(

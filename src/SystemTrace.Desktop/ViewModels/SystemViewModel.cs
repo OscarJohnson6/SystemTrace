@@ -63,6 +63,36 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
     [ObservableProperty]
     public partial string? ScanStatus { get; set; }
 
+    private const string FailureSetting = "scan.failure";
+
+    /// <summary>
+    /// The last failed scan, until the user presses OK. It's kept in the history, because a failed scan leaves nothing
+    /// in the list: without this, reopening the app would look as if the scan had never run.
+    /// </summary>
+    [ObservableProperty]
+    public partial string? ScanFailure { get; set; }
+
+    [RelayCommand]
+    private Task DismissScanFailureAsync() => SetScanFailureAsync(null);
+
+    private async Task SetScanFailureAsync(string? message)
+    {
+        ScanFailure = message;
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var store = HistoryStore.Open(historyPath);
+                store.SetSetting(FailureSetting, message ?? string.Empty);
+            });
+        }
+#pragma warning disable CA1031 // The history itself may be what failed; the message is still on screen.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
+
     public ObservableCollection<ScanItem> Scans { get; } = [];
 
     [ObservableProperty]
@@ -142,11 +172,12 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
 
     public async Task LoadScansAsync()
     {
-        var entries = await Task.Run(() =>
+        var (entries, failure) = await Task.Run(() =>
         {
             using var store = HistoryStore.Open(historyPath);
-            return store.GetInventories();
+            return (store.GetInventories(), store.GetSetting(FailureSetting));
         });
+        ScanFailure ??= failure;
 
         var selected = SelectedScan?.Id;
         Scans.Clear();
@@ -194,7 +225,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            ScanStatus = $"The scan failed: {ex.Message}";
+            await SetScanFailureAsync($"The scan on {Format(DateTimeOffset.Now)} failed, so nothing from it was saved: {ex.Message}");
         }
         finally
         {

@@ -168,20 +168,23 @@ public static class WindowsDebugger
         // The package repository lists installed app packages for this user, with their install folders. Reading it
         // needs no administrator rights, unlike listing C:\Program Files\WindowsApps.
         using var packages = Registry.CurrentUser.OpenSubKey(PackageRepository);
-        var newest = packages?.GetSubKeyNames()
-            .Where(n => n.StartsWith("Microsoft.WinDbg_", StringComparison.Ordinal) && n.Contains("_x64_", StringComparison.Ordinal))
-            .Select(n => (Name: n, Version: Version.TryParse(n.Split('_')[1], out var v) ? v : null))
-            .Where(p => p.Version is not null)
-            .MaxBy(p => p.Version);
-        if (newest is not { Name: { } name, Version: { } version })
+        if (packages is null || NewestWinDbg(packages.GetSubKeyNames()) is not var (name, version))
         {
             return (null, null);
         }
 
-        using var key = packages!.OpenSubKey(name);
+        using var key = packages.OpenSubKey(name);
         var folder = key?.GetValue("PackageRootFolder") as string;
         return folder is not null && File.Exists(Path.Combine(folder, "amd64", "cdb.exe")) ? (folder, version.ToString()) : (null, null);
     }
+
+    /// <summary>The newest x64 WinDbg among installed package names; null when WinDbg isn't installed, as on most PCs.</summary>
+    internal static (string Name, Version Version)? NewestWinDbg(IEnumerable<string> packageNames) =>
+        packageNames
+            .Where(n => n.StartsWith("Microsoft.WinDbg_", StringComparison.Ordinal) && n.Contains("_x64_", StringComparison.Ordinal))
+            .Select(n => Version.TryParse(n.Split('_')[1], out var v) ? (Name: n, Version: v) : ((string Name, Version Version)?)null)
+            .Where(p => p is not null)
+            .MaxBy(p => p!.Value.Version); // Nullable on purpose: MaxBy throws on an empty list of plain tuples.
 
     private static long EngineSize(string source)
     {
