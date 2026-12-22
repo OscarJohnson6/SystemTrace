@@ -25,8 +25,10 @@ public static class ReportRedactor
 
         foreach (var name in names)
         {
-            // Whole names only: a letter or digit on either side means it is part of another word.
-            var pattern = $"(?<![A-Za-z0-9]){Regex.Escape(name)}(?![A-Za-z0-9])";
+            // Whole names only: a letter or digit on either side means it is part of another word. The exception is
+            // the letter of a JSON escape: a name after a line break is written \nOscar. An even number of
+            // backslashes before the n is a literal backslash instead, as in the path \\nOscar.
+            var pattern = $@"(?:(?<![A-Za-z0-9])|(?<=(?<!\\)(?:\\\\)*\\[bfnrt])){Regex.Escape(name)}(?![A-Za-z0-9])";
             text = Regex.Replace(text, pattern, Placeholder, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
 

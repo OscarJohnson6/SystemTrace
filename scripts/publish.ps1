@@ -66,5 +66,10 @@ $zip = Join-Path (Join-Path $root "artifacts") "SystemTrace-$version-$Runtime.zi
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $package -DestinationPath $zip
 
+# A checksum beside the zip, in the usual "hash  file name" format, so a download can be checked against it.
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -Path "$zip.sha256" -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding ascii
+
 Get-Item (Join-Path $package "*.exe"), $zip | ForEach-Object { "{0,-28} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+Write-Host "SHA-256: $hash"
 Write-Host "Done: $zip"

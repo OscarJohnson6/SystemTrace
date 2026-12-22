@@ -46,7 +46,7 @@ internal static class ScanCommands
         return 0;
     }
 
-    public static async Task<int> InventoryAsync(long? id, string? category, string? outputPath, string? historyPath)
+    public static async Task<int> InventoryAsync(long? id, string? category, string? outputPath, bool redact, string? historyPath)
     {
         using var store = HistoryStore.Open(historyPath ?? HistoryStore.DefaultPath);
         var entries = store.GetInventories();
@@ -73,9 +73,7 @@ internal static class ScanCommands
 
         if (outputPath is not null)
         {
-            var full = Path.GetFullPath(outputPath);
-            await File.WriteAllTextAsync(full, ReportExporter.Serialize(comparison));
-            Console.WriteLine($"Wrote {full}.");
+            Console.WriteLine($"Wrote {await ScanExporter.ExportAsync(comparison, outputPath, redact)}.");
             return 0;
         }
 

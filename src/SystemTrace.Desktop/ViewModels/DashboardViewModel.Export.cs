@@ -26,9 +26,8 @@ public sealed partial class DashboardViewModel
     /// </summary>
     public Func<string, Task<string?>>? ChooseSavePath { get; set; }
 
-    /// <summary>Replace the machine name and user name everywhere in the report, including file paths.</summary>
-    [ObservableProperty]
-    public partial bool ExportRedacted { get; set; }
+    /// <summary>Shared with the other tabs, which are given this same object.</summary>
+    public ExportOptions ExportOptions { get; } = new();
 
     public AppTab CurrentTab => Enum.IsDefined((AppTab)SelectedTab) ? (AppTab)SelectedTab : AppTab.Dashboard;
 
@@ -107,7 +106,7 @@ public sealed partial class DashboardViewModel
         try
         {
             var (since, until) = CurrentWindow();
-            var redact = ExportRedacted;
+            var redact = ExportOptions.HideNames;
             var result = await Task.Run(
                 async () =>
                 {
@@ -118,8 +117,7 @@ public sealed partial class DashboardViewModel
 
             Status = result is null
                 ? "Reports need event collection, which is not implemented on this platform yet."
-                : $"Saved report to {result.Path} ({result.Bytes / 1024.0:F0} KB)."
-                  + (redact ? " Machine and user names were replaced with [redacted]." : " It contains your machine name, user name and file paths.");
+                : $"Saved report to {result.Path} ({result.Bytes / 1024.0:F0} KB). {ExportOptions.Describe(redact)}";
         }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)
@@ -143,7 +141,8 @@ public sealed partial class DashboardViewModel
 
         try
         {
-            Status = $"Saved scan to {await SystemTab.ExportAsync(path)}.";
+            var redact = ExportOptions.HideNames;
+            Status = $"Saved scan to {await SystemTab.ExportAsync(path, redact)}. {ExportOptions.Describe(redact)}";
         }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)

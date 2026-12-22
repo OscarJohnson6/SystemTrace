@@ -212,12 +212,8 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
     private bool CanRunScan() => !IsScanning && DeepScan.IsSupported;
 
     /// <summary>Writes the scan being shown, with its differences from the scan before, as JSON.</summary>
-    public async Task<string> ExportAsync(string path)
-    {
-        var full = Path.GetFullPath(path);
-        await File.WriteAllTextAsync(full, ReportExporter.Serialize(_shown));
-        return full;
-    }
+    public Task<string> ExportAsync(string path, bool redact) =>
+        ScanExporter.ExportAsync(_shown ?? throw new InvalidOperationException("No scan is shown."), path, redact);
 
     public string DefaultExportName() =>
         string.Create(CultureInfo.InvariantCulture, $"systemtrace-scan-{_shown?.Entry.Id}-{_shown?.Entry.TakenAt.LocalDateTime:yyyyMMdd-HHmmss}.json");

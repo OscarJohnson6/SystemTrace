@@ -95,6 +95,9 @@ Writes `artifacts/SystemTrace-<version>-win-x64.zip` with `SystemTrace.exe` (the
 command line). Each is one self-contained file: the other PC doesn't need .NET or anything else installed. They aren't
 code-signed yet, so Windows SmartScreen asks first ("More info", then "Run anyway").
 
+A `.sha256` file is written beside the zip. To check a download, compare it with
+`Get-FileHash SystemTrace-<version>-win-x64.zip`.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on GitHub Actions:

@@ -112,7 +112,7 @@ var outputOption = new Option<string>("--output", "-o")
 
 var redactOption = new Option<bool>("--redact")
 {
-    Description = "Replace the machine name and user name everywhere in the report, including file paths.",
+    Description = "Replace the machine name and user name everywhere in the exported file, including file paths.",
 };
 
 var reportCommand = new Command("report", "Write one JSON file with system info, configuration, crashes, findings and notes.")
@@ -307,9 +307,10 @@ var inventoryCommand = new Command("inventory", "List saved scans, or show one a
     inventoryIdArgument,
     categoryOption,
     inventoryOutputOption,
+    redactOption,
 };
 inventoryCommand.SetAction((parseResult, _) => ScanCommands.InventoryAsync(
-    parseResult.GetValue(inventoryIdArgument), parseResult.GetValue(categoryOption), parseResult.GetValue(inventoryOutputOption), parseResult.GetValue(historyOption)));
+    parseResult.GetValue(inventoryIdArgument), parseResult.GetValue(categoryOption), parseResult.GetValue(inventoryOutputOption), parseResult.GetValue(redactOption), parseResult.GetValue(historyOption)));
 
 var historyCommand = new Command("history", "Show what the local history database holds.");
 historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));

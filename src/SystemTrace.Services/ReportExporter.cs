@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -70,30 +69,14 @@ public static class ReportExporter
                 .ToList(),
         };
 
-        var json = Serialize(report);
-        if (redact)
-        {
-            json = ReportRedactor.Redact(json, IdentifyingNames());
-        }
-
-        var fullPath = Path.GetFullPath(path);
-        await File.WriteAllTextAsync(fullPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
-
+        var file = await ExportFile.WriteAsync(report, path, redact, cancellationToken);
         return new ExportResult(
-            fullPath,
-            new FileInfo(fullPath).Length,
+            file.Path,
+            file.Bytes,
             report,
             overview.Sources.Count(s => s.Status != EventSourceStatus.Read),
             overview.Findings.Count(f => f.State == FindingState.Recurred));
     }
-
-    internal static IEnumerable<string?> IdentifyingNames() =>
-    [
-        Environment.MachineName,
-        Environment.UserName,
-        // The profile folder can differ from the account name (e.g. a renamed account).
-        Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
-    ];
 
     internal static string ToolVersion() =>
         typeof(ReportExporter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion

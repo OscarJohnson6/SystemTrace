@@ -25,9 +25,11 @@ public sealed record SummaryRow(string Label, string Min, string Average, string
 public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
 {
     private readonly string historyPath;
+    private readonly ExportOptions _exportOptions;
 
-    public RecordingsViewModel(string historyPath)
+    public RecordingsViewModel(string historyPath, ExportOptions exportOptions)
     {
+        _exportOptions = exportOptions;
         this.historyPath = historyPath;
 
         // Progress<T> captures the UI thread here, so the recorder's reports (made on its background
@@ -163,10 +165,6 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string? ExportStatus { get; set; }
 
-    /// <summary>Replace the machine and user names, which can appear in the logged events' messages and paths.</summary>
-    [ObservableProperty]
-    public partial bool ExportRedacted { get; set; }
-
     /// <summary>Something is shown that can be exported.</summary>
     [ObservableProperty]
     public partial bool CanExport { get; set; }
@@ -182,7 +180,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
         }
 
         ExportStatus = "Writing...";
-        var redact = ExportRedacted;
+        var redact = _exportOptions.HideNames;
         try
         {
             var result = await Task.Run(
@@ -194,7 +192,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IDisposable
                 cancellationToken);
             ExportStatus = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Saved {result.SampleCount} samples and {result.EventCount} logged events to {result.Path} ({result.Bytes / 1024.0:F0} KB).");
+                $"Saved {result.SampleCount} samples and {result.EventCount} logged events to {result.Path} ({result.Bytes / 1024.0:F0} KB). {ExportOptions.Describe(redact)}");
         }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)

@@ -97,15 +97,8 @@ public static class RecordingExporter
         {
             Programs = ProcessAnalysis.Summarize(store.GetProcessSamples(request.From, request.To)),
         };
-        var json = ReportExporter.Serialize(export);
-        if (redact)
-        {
-            json = ReportRedactor.Redact(json, ReportExporter.IdentifyingNames());
-        }
-
-        var fullPath = System.IO.Path.GetFullPath(path);
-        await File.WriteAllTextAsync(fullPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
-        return new RecordingExportResult(fullPath, new FileInfo(fullPath).Length, samples.Count, events.Count);
+        var file = await ExportFile.WriteAsync(export, path, redact, cancellationToken);
+        return new RecordingExportResult(file.Path, file.Bytes, samples.Count, events.Count);
     }
 
     /// <summary>The export document itself; separate from writing it so it can be tested with made-up samples.</summary>

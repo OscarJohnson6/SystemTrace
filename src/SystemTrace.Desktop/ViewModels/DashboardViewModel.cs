@@ -97,7 +97,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     public DashboardViewModel(string historyPath)
     {
         _historyPath = historyPath;
-        Recordings = new RecordingsViewModel(historyPath);
+        Recordings = new RecordingsViewModel(historyPath, ExportOptions);
         SystemTab = new SystemViewModel(historyPath);
         WatchExportability(Recordings);
         WatchExportability(SystemTab);

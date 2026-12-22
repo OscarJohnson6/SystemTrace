@@ -84,6 +84,13 @@ public class ReportTests
     }
 
     [Fact]
+    public void RedactorFindsNamesAfterJsonEscapesButNotInsideFolderNames()
+    {
+        Assert.Equal(@"User:\n[redacted]", ReportRedactor.Redact(@"User:\nOscar", ["Oscar"]));
+        Assert.Equal(@"C:\\nOscar", ReportRedactor.Redact(@"C:\\nOscar", ["Oscar"]));
+    }
+
+    [Fact]
     public void RedactorIgnoresNamesTooShortToMatchSafely()
     {
         Assert.Equal("a b ab", ReportRedactor.Redact("a b ab", ["ab", null, ""]));
