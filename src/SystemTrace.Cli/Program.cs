@@ -110,15 +110,20 @@ var outputOption = new Option<string>("--output", "-o")
     Description = "File to write. Defaults to systemtrace-report-<date>-<time>.json in the current folder.",
 };
 
-var redactOption = new Option<bool>("--redact")
+var includePersonalOption = new Option<bool>("--include-personal")
 {
-    Description = "Hide personal details in the exported file: machine and user names, account IDs, email and MAC addresses, serial numbers.",
+    Description = "Keep personal details in the exported file. They are hidden by default: machine and user names, account IDs, email and MAC addresses, serial numbers.",
 };
+
+// Hiding used to be the option. Still accepted, so a command written for an older version keeps working and stays safe.
+var redactOption = new Option<bool>("--redact") { Hidden = true };
+bool HidesPersonal(ParseResult result) => result.GetValue(redactOption) || !result.GetValue(includePersonalOption);
 
 var reportCommand = new Command("report", "Write one JSON file with system info, configuration, crashes, findings and notes.")
 {
     sinceOption,
     outputOption,
+    includePersonalOption,
     redactOption,
 };
 
@@ -131,7 +136,7 @@ reportCommand.SetAction(async (parseResult, cancellationToken) =>
     }
 
     return await ReportCommand.RunAsync(
-        since, parseResult.GetValue(outputOption), parseResult.GetValue(redactOption), parseResult.GetValue(historyOption), cancellationToken);
+        since, parseResult.GetValue(outputOption), HidesPersonal(parseResult), parseResult.GetValue(historyOption), cancellationToken);
 });
 
 // ---- resolve / unresolve ----
@@ -232,13 +237,14 @@ var recordingCommand = new Command("recording", "List live recordings, summarize
 {
     recordingIdArgument,
     recordingOutputOption,
+    includePersonalOption,
     redactOption,
 };
 
 recordingCommand.SetAction((parseResult, cancellationToken) => HistoryCommands.ShowRecordingAsync(
     parseResult.GetValue(recordingIdArgument),
     parseResult.GetValue(recordingOutputOption),
-    parseResult.GetValue(redactOption),
+    HidesPersonal(parseResult),
     parseResult.GetValue(historyOption),
     cancellationToken));
 
@@ -307,10 +313,11 @@ var inventoryCommand = new Command("inventory", "List saved scans, or show one a
     inventoryIdArgument,
     categoryOption,
     inventoryOutputOption,
+    includePersonalOption,
     redactOption,
 };
 inventoryCommand.SetAction((parseResult, _) => ScanCommands.InventoryAsync(
-    parseResult.GetValue(inventoryIdArgument), parseResult.GetValue(categoryOption), parseResult.GetValue(inventoryOutputOption), parseResult.GetValue(redactOption), parseResult.GetValue(historyOption)));
+    parseResult.GetValue(inventoryIdArgument), parseResult.GetValue(categoryOption), parseResult.GetValue(inventoryOutputOption), HidesPersonal(parseResult), parseResult.GetValue(historyOption)));
 
 var historyCommand = new Command("history", "Show what the local history database holds.");
 historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));

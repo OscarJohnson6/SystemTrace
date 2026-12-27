@@ -78,9 +78,9 @@ public static class RecordingExporter
         return snapshot;
     }
 
-    /// <param name="redact">Replace the machine name and user name, as the report's --redact does.</param>
+    /// <param name="redact">Hide personal details; see <see cref="ReportRedactor"/>.</param>
     public static async Task<RecordingExportResult> ExportAsync(
-        HistoryStore store, RecordingExportRequest request, string path, bool redact = false, CancellationToken cancellationToken = default)
+        HistoryStore store, RecordingExportRequest request, string path, bool redact, CancellationToken cancellationToken = default)
     {
         var samples = store.GetSamples(request.From, request.To);
         var hardware = HardwareAt(store, request.From);
@@ -95,6 +95,7 @@ public static class RecordingExporter
 
         var export = Build(request, samples, hardware, events, notes, DateTimeOffset.Now, ReportExporter.ToolVersion()) with
         {
+            Redacted = redact,
             Programs = ProcessAnalysis.Summarize(store.GetProcessSamples(request.From, request.To)),
         };
         var file = await ExportFile.WriteAsync(export, path, store, redact, cancellationToken);
@@ -161,7 +162,7 @@ public static class RecordingExporter
             rows);
     }
 
-    private static ExportedHardware DescribeHardware(ConfigurationSnapshot snapshot) => new(
+    internal static ExportedHardware DescribeHardware(ConfigurationSnapshot snapshot) => new(
         snapshot.System.HardwareModel,
         snapshot.System.OperatingSystem.Name,
         snapshot.System.Cpu.Model,
@@ -216,6 +217,9 @@ public sealed record RecordingExport(
     IReadOnlyList<string> Columns,
     IReadOnlyList<ExportedSample> Samples)
 {
+    /// <summary>Whether personal details were hidden.</summary>
+    public bool Redacted { get; init; }
+
     /// <summary>Each program's CPU, memory, disk and GPU use over the recording, highest average CPU first.</summary>
     public IReadOnlyList<ProcessSummary> Programs { get; init; } = [];
 }

@@ -283,16 +283,22 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
                 d.Kind.ToString(), Categories.First(c => c.Category == d.Category).Label, d.Item.Name, InventoryDiff.Describe(d), d.Category == InventoryCategory.Driver));
         }
 
-        DifferencesSummary = comparison.Previous is not { } previous
+        var since = comparison.Previous is { } p ? $"since scan #{p.Id} ({Format(p.TakenAt)})" : string.Empty;
+        DifferencesSummary = comparison.Previous is null
             ? "This is the first scan, so there's nothing to compare yet. Scan again later, for example after installing or updating something, and this will list what was added, removed or changed."
-            : (comparison.Differences.Count == 0
-                ? $"Nothing changed since scan #{previous.Id} ({Format(previous.TakenAt)})."
-                : $"Since scan #{previous.Id} ({Format(previous.TakenAt)}):")
-              + (microsoft.Count > 0 ? $" Also {microsoft.Count} Microsoft component(s) changed version, as a Windows update does." : string.Empty);
+            : (microsoft.Count, Differences.Count) switch
+            {
+                (0, 0) => $"Nothing changed {since}.",
+                (var own, 0) => $"Nothing changed {since}, apart from {own} of Microsoft's own components. That's normal: Windows updates and adjusts them itself.",
+                (0, var others) => $"{Changes(others)} {since}:",
+                var (own, others) => $"{Changes(others)} {since}, not counting {own} of Microsoft's own components:",
+            };
 
         SelectedCategory ??= Categories[0];
         ShowItems();
     }
+
+    private static string Changes(int count) => count == 1 ? "1 change" : $"{count} changes";
 
     private void ShowItems()
     {

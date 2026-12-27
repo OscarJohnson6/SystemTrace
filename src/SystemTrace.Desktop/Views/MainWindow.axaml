@@ -124,7 +124,7 @@
                 <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="{Binding CurrentExport.ExportDescription}" />
                 <CheckBox Content="Hide personal details" IsChecked="{Binding ExportOptions.HidePersonalDetails}" />
                 <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12"
-                           Text="Machine and user names, account IDs, email and MAC addresses and serial numbers. Hardware models and installed programs stay in the file." />
+                           Text="Replaces machine and user names, account IDs, email and MAC addresses and serial numbers. Hardware models and installed programs stay in the file." />
                 <Button Content="{Binding SaveLabel}" Classes="accent" Command="{Binding ExportCommand}" HorizontalAlignment="Right" />
               </StackPanel>
             </Flyout>
@@ -729,8 +729,9 @@
             </Border>
           </DockPanel>
 
-          <ScrollViewer Grid.Column="2">
-            <StackPanel Spacing="16">
+          <!-- The table takes the height that is left; only a small window makes the whole side scroll (FillOrScroll). -->
+          <ScrollViewer Grid.Column="2" SizeChanged="FillOrScroll">
+            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="16">
               <Border Classes="card">
                 <StackPanel Spacing="4">
                   <SelectableTextBlock Margin="0" Text="{Binding Heading}" FontSize="16" FontWeight="SemiBold" />
@@ -738,10 +739,11 @@
                 </StackPanel>
               </Border>
 
-              <Border Classes="card" IsVisible="{Binding HasScans}">
+              <Border Grid.Row="1" Classes="card" IsVisible="{Binding HasScans}">
                 <StackPanel Spacing="6">
                   <TextBlock Classes="heading" Text="What changed" Margin="0" />
                   <SelectableTextBlock Classes="muted" Text="{Binding DifferencesSummary}" TextWrapping="Wrap" />
+                  <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
                   <ItemsControl ItemsSource="{Binding Differences}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:DifferenceItem">
@@ -757,12 +759,13 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                  </ScrollViewer>
                 </StackPanel>
               </Border>
 
               <!-- Everything in the scan, one category at a time, with a filter. -->
-              <Border Classes="card" IsVisible="{Binding HasScans}">
-                <StackPanel Spacing="8">
+              <Border Grid.Row="2" Classes="card" IsVisible="{Binding HasScans}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
                   <Grid ColumnDefinitions="Auto,12,*,12,Auto,12,Auto">
                     <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" MinWidth="170">
                       <ComboBox.ItemTemplate>
@@ -771,16 +774,16 @@
                         </DataTemplate>
                       </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <TextBox Grid.Column="2" Text="{Binding Filter}" PlaceholderText="Filter by name, publisher or file, e.g. ASUS or IOMap" />
+                    <TextBox Grid.Column="2" Text="{Binding Filter}" PlaceholderText="Filter by name, publisher or file, e.g. Realtek or audio" />
                     <CheckBox Grid.Column="4" Content="Running only" IsChecked="{Binding RunningOnly}" IsVisible="{Binding CategoryHasState}"
                               ToolTip.Tip="Most installed drivers and services are stopped, which is normal; uncheck to see them all." />
                     <CheckBox Grid.Column="6" Content="Hide Microsoft's own" IsChecked="{Binding HideMicrosoft}" />
                   </Grid>
-                  <TextBlock Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="1" Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" TextWrapping="Wrap" />
                   <!-- A DataGrid: click a column header to sort by it, click again to reverse. Text columns sort by their
                        typed values (SortMemberPath), so dates sort as dates and sizes by bytes, not alphabetically. -->
-                  <DataGrid ItemsSource="{Binding Items}" IsReadOnly="True" CanUserSortColumns="True" CanUserResizeColumns="True"
-                            GridLinesVisibility="Horizontal" HeadersVisibility="Column" Height="520"
+                  <DataGrid Grid.Row="2" ItemsSource="{Binding Items}" IsReadOnly="True" CanUserSortColumns="True" CanUserResizeColumns="True"
+                            GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                             ClipboardCopyMode="IncludeHeader" SelectionMode="Extended">
                     <DataGrid.Columns>
                       <DataGridTemplateColumn Header="State" SortMemberPath="State" Width="90">
@@ -807,11 +810,11 @@
                       <DataGridTextColumn Header="File" Binding="{Binding Path}" Width="3*" />
                     </DataGrid.Columns>
                   </DataGrid>
-                  <TextBlock Classes="muted" FontSize="12"
+                  <TextBlock Grid.Row="3" Classes="muted" FontSize="12"
                              Text="Click a column header to sort, again to reverse. Select rows and press Ctrl+C to copy them." />
-                </StackPanel>
+                </Grid>
               </Border>
-            </StackPanel>
+            </Grid>
           </ScrollViewer>
         </Grid>
       </TabItem>

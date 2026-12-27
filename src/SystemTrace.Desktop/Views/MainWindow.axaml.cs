@@ -34,4 +34,14 @@ public sealed partial class MainWindow : Window
 
         return file?.TryGetLocalPath();
     }
+
+    /// <summary>Gives a scrolling side the window's height, so its table can fill it, but never less than it needs.</summary>
+    private void FillOrScroll(object? sender, SizeChangedEventArgs e)
+    {
+        const double Needed = 620;
+        if (sender is ScrollViewer { Content: Control content })
+        {
+            content.Height = Math.Max(Needed, e.NewSize.Height);
+        }
+    }
 }

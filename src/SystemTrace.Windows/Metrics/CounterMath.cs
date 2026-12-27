@@ -37,6 +37,29 @@ internal static class CounterMath
         return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _) ? number : null;
     }
 
+    /// <summary>
+    /// CPU use from each core's "% User Time" and "% Privileged Time", which count time spent working. The more obvious
+    /// "% Processor Time" is 100% minus idle time, and Windows can credit a sleeping core's idle time to a later reading.
+    /// That core then goes negative, and "_Total" includes the negatives: it can say 0% while another core is half busy.
+    /// </summary>
+    /// <returns>The average over all cores and the busiest one, each 0-100; null if a core lacks either counter.</returns>
+    public static (double Total, double BusiestCore)? CpuUtilization(
+        IReadOnlyDictionary<string, double> userTime, IReadOnlyDictionary<string, double> privilegedTime)
+    {
+        var cores = new List<double>();
+        foreach (var (core, user) in userTime.Where(kv => kv.Key != "_Total"))
+        {
+            if (!privilegedTime.TryGetValue(core, out var privileged))
+            {
+                return null;
+            }
+
+            cores.Add(Math.Clamp(user + privileged, 0, 100));
+        }
+
+        return cores.Count == 0 ? null : (cores.Average(), cores.Max());
+    }
+
     /// <summary>"% Idle Time" can exceed 100 or dip below 0 from rounding between readings; active time is clamped to 0–100.</summary>
     public static double ActivePercent(double idlePercent) => Math.Clamp(100 - idlePercent, 0, 100);
 

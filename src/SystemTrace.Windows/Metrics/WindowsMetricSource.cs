@@ -36,20 +36,13 @@ public sealed class WindowsMetricSource : IMetricSource
 
     private void AddCpu(Dictionary<string, double> values)
     {
-        if (_processor.Sample()?.GetValueOrDefault("% Processor Time") is not { } perCpu)
-        {
-            return;
-        }
-
-        if (perCpu.TryGetValue("_Total", out var total))
+        if (_processor.Sample() is { } processor
+            && processor.GetValueOrDefault("% User Time") is { } user
+            && processor.GetValueOrDefault("% Privileged Time") is { } privileged
+            && CounterMath.CpuUtilization(user, privileged) is var (total, busiestCore))
         {
             values[MetricNames.CpuTotal] = total;
-        }
-
-        var cores = perCpu.Where(kv => kv.Key != "_Total").Select(kv => kv.Value).ToList();
-        if (cores.Count > 0)
-        {
-            values[MetricNames.CpuBusiestCore] = cores.Max();
+            values[MetricNames.CpuBusiestCore] = busiestCore;
         }
     }
 

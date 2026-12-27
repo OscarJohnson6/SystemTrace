@@ -33,6 +33,11 @@ public class ScanExporterTests
             var written = writtenItem.GetProperty("path").GetString();
             Assert.Equal(redact ? $@"C:\Users\{ReportRedactor.Placeholder}\AppData\tool.exe" : userPath, written);
 
+            // The file explains itself: which app, whether details are hidden, and which hardware.
+            Assert.Equal("systemtrace-scan", json.RootElement.GetProperty("kind").GetString());
+            Assert.Equal(redact, json.RootElement.GetProperty("redacted").GetBoolean());
+            Assert.Equal("CPU", json.RootElement.GetProperty("hardware").GetProperty("cpu").GetString());
+
             // The PC's earlier name, which only the history still knows.
             Assert.Equal(redact ? $"Tool on {ReportRedactor.Placeholder}" : "Tool on OLD-PC-NAME", writtenItem.GetProperty("name").GetString());
         }

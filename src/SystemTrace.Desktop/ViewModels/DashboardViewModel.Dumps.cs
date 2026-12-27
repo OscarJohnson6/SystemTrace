@@ -55,7 +55,7 @@ public sealed partial class DashboardViewModel
 
         DumpCopyStep = status.ToCopy.Count == 0
             ? "All dumps in C:\\Windows\\Minidump are already copied."
-            : $"Copy {status.ToCopy.Count} dump(s) from C:\\Windows\\Minidump to {DumpAnalysisService.DumpsFolder(_historyPath)}. "
+            : $"Copy {status.ToCopy.Count} dump(s) from C:\\Windows\\Minidump to {DisplayPath.Shorten(DumpAnalysisService.DumpsFolder(_historyPath))}. "
               + "That folder is readable only by administrators, so Windows will ask for permission. The elevated copy does nothing else, "
               + "and keeping copies means the evidence survives Windows deleting old dumps.";
 
@@ -68,7 +68,7 @@ public sealed partial class DashboardViewModel
             { WinDbgPackageFolder: not null } =>
                 $"Run the Windows debugger's \"!analyze -v\" on each dump. WinDbg {debugger.WinDbgVersion} is installed, but Windows doesn't let other "
                 + string.Create(CultureInfo.InvariantCulture, $"programs run it from its app package, so its engine ({ByteSize.Text(debugger.CopySizeBytes)}) is copied once to ")
-                + $"{DumpAnalysisService.DebuggerFolder(_historyPath)}.",
+                + $"{DisplayPath.Shorten(DumpAnalysisService.DebuggerFolder(_historyPath))}.",
             _ => "No Windows debugger is installed, so only each dump's header is read (stop code, crash time, Windows build). "
                  + "For the debugger's analysis of which driver or function crashed, install WinDbg (winget install Microsoft.WinDbg) and analyze again.",
         };

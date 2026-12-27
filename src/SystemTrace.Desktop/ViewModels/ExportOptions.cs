@@ -9,9 +9,10 @@ namespace SystemTrace.Desktop.ViewModels;
 /// </summary>
 public sealed partial class ExportOptions : ObservableObject
 {
-    /// <summary>Replace names, account IDs, addresses and serial numbers everywhere in the file; see <see cref="ReportRedactor"/>.</summary>
+    /// <summary>Replace names, account IDs, addresses and serial numbers everywhere in the file; see <see cref="ReportRedactor"/>.
+    /// On each time the app starts, and never saved: a choice made for one file must not expose a later one.</summary>
     [ObservableProperty]
-    public partial bool HidePersonalDetails { get; set; }
+    public partial bool HidePersonalDetails { get; set; } = true;
 
     /// <summary>What a finished export says about the personal details in it.</summary>
     public static string Describe(bool hidden) => hidden

@@ -14,6 +14,26 @@ public class CounterMathTests
     }
 
     [Fact]
+    public void CpuTotalIsNeverLessThanItsBusiestCoreAloneMakesIt()
+    {
+        var user = new Dictionary<string, double> { ["0"] = 40, ["1"] = 0, ["2"] = 0, ["3"] = 0, ["_Total"] = 0 };
+        var privileged = new Dictionary<string, double> { ["0"] = 12, ["1"] = 0, ["2"] = 0, ["3"] = 4, ["_Total"] = 0 };
+
+        // Windows' own "_Total" of 0 is what recordings showed on real PCs while a core was half busy.
+        Assert.Equal((14, 52), CounterMath.CpuUtilization(user, privileged));
+    }
+
+    [Fact]
+    public void CpuCoreIsCappedAndUnreadableCpuIsNotZero()
+    {
+        var user = new Dictionary<string, double> { ["0"] = 60.3 };
+
+        Assert.Equal((100, 100), CounterMath.CpuUtilization(user, new Dictionary<string, double> { ["0"] = 40.2 }));
+        Assert.Null(CounterMath.CpuUtilization(user, new Dictionary<string, double>()));
+        Assert.Null(CounterMath.CpuUtilization(new Dictionary<string, double>(), new Dictionary<string, double>()));
+    }
+
+    [Fact]
     public void DiskThatCompletedNothingHasNoResponseTime()
     {
         Assert.Null(CounterMath.LatencyMs(0, transfersPerSecond: 0));

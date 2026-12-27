@@ -302,7 +302,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             }
 
             ShowOverview(overview);
-            Status = $"Updated {Format(DateTimeOffset.Now)}. History: {_historyPath}";
+            Status = $"Updated {Format(DateTimeOffset.Now)}. History: {DisplayPath.Shorten(_historyPath)}";
         }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)

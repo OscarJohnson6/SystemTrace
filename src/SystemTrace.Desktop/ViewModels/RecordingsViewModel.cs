@@ -116,7 +116,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             var stopped = status.StoppedAt ?? DateTimeOffset.Now;
             RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
                 + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
-                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {status.DatabasePath}."
+                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {DisplayPath.Shorten(status.DatabasePath)}."
                 + $" Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
         }
     }

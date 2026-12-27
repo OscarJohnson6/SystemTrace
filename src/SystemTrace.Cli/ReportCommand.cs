@@ -34,7 +34,7 @@ internal static class ReportCommand
 
         Console.WriteLine(redact
             ? $"  {ReportRedactor.Hidden} were replaced with {ReportRedactor.Placeholder}. Hardware models and installed programs remain."
-            : "  Contains your machine name, user name and file paths. Use --redact before sharing it publicly.");
+            : "  Contains your machine name, user name and file paths. Leave out --include-personal before sharing it publicly.");
         return 0;
     }
 }

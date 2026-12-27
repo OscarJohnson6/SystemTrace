@@ -138,7 +138,7 @@ internal static class ScanCommands
 
         if (microsoft.Count > 0)
         {
-            Console.WriteLine($"  Changed  {microsoft.Count} Microsoft component(s), as a Windows update does.");
+            Console.WriteLine($"  Changed  {microsoft.Count} of Microsoft's own components, which Windows updates and adjusts itself.");
         }
     }
 
