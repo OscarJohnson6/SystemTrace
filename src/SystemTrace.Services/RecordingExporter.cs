@@ -112,7 +112,7 @@ public static class RecordingExporter
         DateTimeOffset generatedAt,
         string toolVersion)
     {
-        var summaries = RecordingAnalysis.Summarize(samples, request.Interval);
+        var summaries = RecordingAnalysis.Summarize(samples, request.Interval).Where(m => MetricContext.Applies(m, hardware));
         var metrics = summaries.Select(m =>
         {
             var context = MetricContext.Describe(m, hardware);
@@ -187,8 +187,8 @@ public static class RecordingExporter
         ["cpu.core.max.utilization_percent"] = "The busiest single logical processor at that moment. One saturated core can limit a program while the total looks low.",
         ["memory.used_percent"] = "Physical memory in use.",
         ["gpu.utilization_percent"] = "The busiest GPU engine type, which is what Task Manager shows as GPU utilization.",
-        ["gpu.vram.dedicated_bytes"] = "Dedicated video memory allocated (shown in GiB). Allocated is not busy: a GPU can hold full VRAM while idle.",
-        ["gpu.vram.shared_bytes"] = "System memory the GPU is using because dedicated VRAM is full or not preferred (shown in GiB).",
+        ["gpu.vram.dedicated_bytes"] = "Dedicated video memory allocated (shown in GiB). Allocated is not busy: a GPU can hold full VRAM while idle. Left out when the GPU has no memory of its own.",
+        ["gpu.vram.shared_bytes"] = "System memory the GPU is using because dedicated VRAM is full or not preferred, or because it has no memory of its own (shown in GiB).",
         ["disk.N.active_percent"] = "Percentage of time physical disk N was busy. Busy is not the same as slow.",
         ["disk.N.latency_ms"] = "Average time per read or write on physical disk N.",
         ["secondsAtOrAboveHigh"] = "For percentages: how long the metric stayed at or above 90%.",

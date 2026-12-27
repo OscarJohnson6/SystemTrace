@@ -17,6 +17,17 @@ public static class MetricContext
 {
     private const double GiB = 1024.0 * 1024 * 1024;
 
+    /// <summary>
+    /// False for a metric of hardware this PC doesn't have. Windows reports 0 dedicated video memory in use for a GPU
+    /// that has none and shares the PC's memory; showing that suggests an unused card rather than no card. A GPU with its
+    /// own memory that was idle the whole time still counts, since its size is known.
+    /// </summary>
+    public static bool Applies(MetricSummary m, ConfigurationSnapshot? hardware) =>
+        m.Metric != MetricNames.GpuDedicatedMemory
+        || m.Max > 0
+        || hardware is not { Gpus.Count: > 0 }
+        || hardware.Gpus.Any(g => g.DedicatedMemoryBytes > 0);
+
     /// <param name="hardware">The configuration snapshot nearest the recording; null gives plain labels.</param>
     public static MetricDescription Describe(MetricSummary m, ConfigurationSnapshot? hardware)
     {

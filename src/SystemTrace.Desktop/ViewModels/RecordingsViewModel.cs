@@ -137,7 +137,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         Percent("busiest core", MetricNames.CpuBusiestCore);
         Percent("memory", MetricNames.MemoryUsed);
         Percent("GPU", MetricNames.GpuUtilization);
-        if (values.TryGetValue(MetricNames.GpuDedicatedMemory, out var vram))
+        if (values.TryGetValue(MetricNames.GpuDedicatedMemory, out var vram) && vram > 0)
         {
             parts.Add(string.Create(CultureInfo.InvariantCulture, $"VRAM {vram / (1024.0 * 1024 * 1024):0.0} GiB"));
         }
@@ -316,7 +316,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             return;
         }
 
-        var summaries = RecordingAnalysis.Summarize(samples, interval);
+        var summaries = RecordingAnalysis.Summarize(samples, interval).Where(m => MetricContext.Applies(m, hardware)).ToList();
         var start = samples[0].Timestamp.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         var end = samples[^1].Timestamp.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 

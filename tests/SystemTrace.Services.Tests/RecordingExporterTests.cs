@@ -44,6 +44,23 @@ public class RecordingExporterTests
     }
 
     [Fact]
+    public void VramOfAGpuWithoutMemoryOfItsOwnIsNotExported()
+    {
+        var samples = new[] { Sample(0, (MetricNames.CpuTotal, 10), (MetricNames.GpuDedicatedMemory, 0)) };
+        var hardware = new ConfigurationSnapshot(
+            new SystemInfo("PC", null, new OperatingSystemInfo("Windows", null, null, "10.0", "X64"), new CpuInfo("CPU", 20), new MemoryInfo(null), Start),
+            null,
+            [],
+            [new GpuInfo("Integrated graphics", null, null, null)]);
+
+        var export = RecordingExporter.Build(
+            RecordingExportRequest.ForSession(new RecordingSession(1, Start, Start, TimeSpan.FromSeconds(1), 1)), samples, hardware, [], [], Start, "test");
+
+        Assert.Equal([MetricNames.CpuTotal], export.Columns);
+        Assert.Equal([10.0], export.Samples[0].Values);
+    }
+
+    [Fact]
     public void FileNameSaysWhichRecording()
     {
         var session = new RecordingSession(12, Start, null, TimeSpan.FromSeconds(1), 0);

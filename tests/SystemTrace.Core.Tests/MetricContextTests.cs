@@ -45,6 +45,19 @@ public class MetricContextTests
     }
 
     [Fact]
+    public void VramIsLeftOutOnlyWhenNoGpuHasMemoryOfItsOwn()
+    {
+        var unused = Summary(MetricNames.GpuDedicatedMemory, 0, 0);
+        var integrated = Hardware with { Gpus = [new GpuInfo("Integrated graphics", null, null, null)] };
+
+        Assert.False(MetricContext.Applies(unused, integrated));
+        Assert.True(MetricContext.Applies(unused, Hardware)); // An idle card is still a card.
+        Assert.True(MetricContext.Applies(unused, null)); // Unknown hardware: show what was measured.
+        Assert.True(MetricContext.Applies(Summary(MetricNames.GpuDedicatedMemory, 0, 0.1 * GiB), integrated));
+        Assert.True(MetricContext.Applies(Summary(MetricNames.GpuSharedMemory, 0, 0), integrated));
+    }
+
+    [Fact]
     public void MemoryPercentagesAreAlsoGivenInGiBOfInstalledRam()
     {
         var memory = MetricContext.Describe(Summary(MetricNames.MemoryUsed, 30, 50), Hardware);
