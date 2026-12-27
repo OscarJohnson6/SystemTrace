@@ -17,7 +17,7 @@ public sealed class WindowsProcessSource : IProcessSource
 {
     private static readonly HashSet<string> NotPrograms = new(StringComparer.OrdinalIgnoreCase) { "_Total", "Idle" };
 
-    private readonly CategorySampler _process = new("Process");
+    private readonly CategorySampler _process = new("Process", instancesAreProcesses: true);
     private readonly CategorySampler _gpuEngine = new("GPU Engine");
     private readonly CategorySampler _gpuMemory = new("GPU Process Memory");
 

@@ -77,6 +77,25 @@ internal static class CounterMath
         return hash < 0 ? instanceName : instanceName[..hash];
     }
 
+    /// <summary>
+    /// Which instance name each process had in the previous reading. The start time matters because Windows reuses
+    /// process IDs. Processes that weren't there before are left out: they have nothing to compare with.
+    /// </summary>
+    /// <returns>Instance name now → instance name before.</returns>
+    public static Dictionary<string, string> PairProcesses(
+        IReadOnlyDictionary<string, (long Id, long Started)> before, IReadOnlyDictionary<string, (long Id, long Started)> now)
+    {
+        var nameBefore = new Dictionary<(long Id, long Started), string>();
+        foreach (var (name, process) in before)
+        {
+            nameBefore.TryAdd(process, name); // "Idle" and "_Total" share ID 0; neither is a program.
+        }
+
+        return now
+            .Where(kv => nameBefore.ContainsKey(kv.Value))
+            .ToDictionary(kv => kv.Key, kv => nameBefore[kv.Value], StringComparer.Ordinal);
+    }
+
     /// <summary>"pid_1234_luid_0x0_0xD2E6_phys_0_eng_0_engtype_3D" → 1234; null for instances without a process ID.</summary>
     public static int? ProcessId(string instanceName)
     {

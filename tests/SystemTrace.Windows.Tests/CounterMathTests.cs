@@ -14,6 +14,20 @@ public class CounterMathTests
     }
 
     [Fact]
+    public void ProcessesArePairedByIdentityWhenWindowsRenamesThem()
+    {
+        var before = new Dictionary<string, (long Id, long Started)>
+        {
+            ["app"] = (10, 100), ["app#1"] = (20, 200), ["app#2"] = (30, 300),
+        };
+
+        // Process 10 exited, so Windows moved the others up; ID 30 now belongs to a newly started process.
+        var now = new Dictionary<string, (long Id, long Started)> { ["app"] = (20, 200), ["app#1"] = (30, 999) };
+
+        Assert.Equal(new Dictionary<string, string> { ["app"] = "app#1" }, CounterMath.PairProcesses(before, now));
+    }
+
+    [Fact]
     public void CpuTotalIsNeverLessThanItsBusiestCoreAloneMakesIt()
     {
         var user = new Dictionary<string, double> { ["0"] = 40, ["1"] = 0, ["2"] = 0, ["3"] = 0, ["_Total"] = 0 };
