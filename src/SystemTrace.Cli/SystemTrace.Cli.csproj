@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>systemtrace</AssemblyName>
     <RootNamespace>SystemTrace.Cli</RootNamespace>
+    <ApplicationIcon>..\SystemTrace.Desktop\Assets\SystemTrace.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

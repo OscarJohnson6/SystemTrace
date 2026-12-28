@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The app icon for web pages and documents; scripts/make-icon.ps1 draws SystemTrace.ico. Two ordinary days, then the one where something went wrong. -->
+  <rect width="64" height="64" rx="14" fill="#223A6E"/>
+  <rect x="9" y="36" width="13" height="18" rx="2.5" fill="#6F9BFF"/>
+  <rect x="25.5" y="25" width="13" height="29" rx="2.5" fill="#6F9BFF"/>
+  <rect x="42" y="36" width="13" height="18" rx="2.5" fill="#FF4D4D"/>
+  <path d="M42.5 13L54.5 25M54.5 13L42.5 25" fill="none" stroke="#FF4D4D" stroke-width="6" stroke-linecap="round"/>
+</svg>

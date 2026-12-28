@@ -9,9 +9,15 @@
     <!-- WinExe: a GUI app, so Windows doesn't open a console window alongside it. -->
     <OutputType>WinExe</OutputType>
     <AssemblyName>SystemTrace</AssemblyName>
+    <!-- The .exe's icon in Explorer and on the desktop. The window has its own setting, in MainWindow.axaml. -->
+    <ApplicationIcon>Assets\SystemTrace.ico</ApplicationIcon>
     <!-- Bindings are checked at build time against x:DataType, so a typo in XAML is a compile error. -->
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\SystemTrace.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\SystemTrace.Services\SystemTrace.Services.csproj" />
