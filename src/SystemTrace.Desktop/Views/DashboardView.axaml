@@ -197,7 +197,7 @@
             </StackPanel>
           </Expander>
 
-          <Expander Classes="side" Header="Repeated errors" IsExpanded="True">
+          <Expander Classes="side" Header="Repeated errors">
             <StackPanel Spacing="8">
               <TextBlock Classes="muted" Text="None in this period." IsVisible="{Binding !HasRepeatedErrors}" />
               <ItemsControl ItemsSource="{Binding RepeatedErrors}">
