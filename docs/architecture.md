@@ -93,6 +93,7 @@ File: [HistoryStore.cs](../src/SystemTrace.Storage/HistoryStore.cs). Default loc
 - **Raw events are stored; incidents and findings are not.** They're rebuilt from events on every run, so improving the grouping rules automatically reinterprets old history.
 - **Duplicates are skipped by the database.** A rule makes channel + record ID + timestamp unique, and inserts use `INSERT OR IGNORE`, so syncing can overlap by an hour without creating duplicates.
 - **Times are stored as UTC ticks plus the original time-zone offset.** UTC sorts correctly across daylight-saving changes, and the offset lets times display as they appeared locally.
+- **Coverage:** Windows logs are limited by size and overwrite their oldest records, and SystemTrace only collects while it's open. Each sync therefore compares the oldest record a log still has with the previous sync. If it's newer, records were lost in between and a new row starts in `log_coverage`. The graph folds time that no log covers into one "No records" column, and marks months without crash records, so missing data never looks like a quiet period.
 - **Migrations:** `PRAGMA user_version` records the schema version. Each entry in `Migrations` upgrades it by one, and old entries are never edited, so future versions can change the database without breaking old ones.
 - **Parameters (`$provider`, `$channel`) are used for every value**, never string building, which is how you avoid SQL injection.
 

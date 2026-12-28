@@ -1,3 +1,5 @@
+using SystemTrace.Core.Models;
+
 namespace SystemTrace.Core.Analysis;
 
 public enum TimelineGranularity
@@ -11,6 +13,9 @@ public enum TimelineGranularity
 public sealed record TimelineBucket(DateTimeOffset Start, DateTimeOffset End, IReadOnlyDictionary<string, int> Counts)
 {
     public int Total => Counts.Values.Sum();
+
+    /// <summary>Several empty columns folded into one, because no log covers any of that time.</summary>
+    public bool NoRecords { get; init; }
 }
 
 /// <summary>
@@ -24,6 +29,39 @@ public static class Timeline
         span <= TimeSpan.FromDays(31) ? TimelineGranularity.Day
         : span <= TimeSpan.FromDays(120) ? TimelineGranularity.Week
         : TimelineGranularity.Month;
+
+    /// <summary>
+    /// Folds each run of buckets that no log covers into one. Years without records would otherwise squeeze the real data
+    /// into the edge of the chart and look like years without problems. A quiet month that was covered stays.
+    /// </summary>
+    public static IReadOnlyList<TimelineBucket> FoldGaps(IReadOnlyList<TimelineBucket> buckets, IReadOnlyList<LogCoverage> coverage)
+    {
+        if (coverage.Count == 0)
+        {
+            return buckets;
+        }
+
+        var result = new List<TimelineBucket>();
+        for (var i = 0; i < buckets.Count; i++)
+        {
+            var end = i;
+            while (end < buckets.Count && buckets[end].Total == 0 && !coverage.Any(c => c.Overlaps(buckets[end].Start, buckets[end].End)))
+            {
+                end++;
+            }
+
+            if (end - i < 2)
+            {
+                result.Add(buckets[i]);
+                continue;
+            }
+
+            result.Add(new TimelineBucket(buckets[i].Start, buckets[end - 1].End, buckets[i].Counts) { NoRecords = true });
+            i = end - 1;
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Buckets are aligned to calendar boundaries in <paramref name="from"/>'s UTC offset (midnight,

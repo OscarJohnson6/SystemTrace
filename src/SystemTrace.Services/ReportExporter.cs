@@ -71,6 +71,7 @@ public static class ReportExporter
             .ToList());
         report = report with
         {
+            LogCoverage = overview.Coverage,
             Changes = ReportChanges.Notable(overview.Changes),
             RoutineChanges = ReportChanges.Routine(overview.Changes),
             DriversInEveryDump = drivers,

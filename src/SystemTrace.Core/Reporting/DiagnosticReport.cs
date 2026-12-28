@@ -28,6 +28,9 @@ public sealed record DiagnosticReport(
     /// <summary>What each crash dump in the window says (its header) and what the Windows debugger made of it, when analyzed.</summary>
     public IReadOnlyList<DumpAnalysis> CrashDumps { get; init; } = [];
 
+    /// <summary>The periods each log was collected for; see the definition.</summary>
+    public IReadOnlyList<LogCoverage> LogCoverage { get; init; } = [];
+
     /// <summary>The drivers loaded in every one of <see cref="CrashDumps"/>, so each dump lists only its others.</summary>
     public IReadOnlyList<string> DriversInEveryDump { get; init; } = [];
 

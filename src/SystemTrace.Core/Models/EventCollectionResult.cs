@@ -16,7 +16,11 @@ public sealed record EventSourceResult(
     string Source,
     EventSourceStatus Status,
     int EventCount,
-    string? Detail);
+    string? Detail)
+{
+    /// <summary>When the oldest record of any kind still in the log was written; null if it's empty or wasn't read.</summary>
+    public DateTimeOffset? OldestRecord { get; init; }
+}
 
 /// <param name="Since">The start of the collection window; null means all available history.</param>
 public sealed record EventCollectionResult(

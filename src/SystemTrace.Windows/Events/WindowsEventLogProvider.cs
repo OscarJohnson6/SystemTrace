@@ -29,8 +29,9 @@ public sealed class WindowsEventLogProvider : IEventLogProvider
             var before = events.Count;
             try
             {
+                var oldest = OldestRecord(channel);
                 ReadChannel(channel, since, events, cancellationToken);
-                sources.Add(new EventSourceResult(channel, EventSourceStatus.Read, events.Count - before, null));
+                sources.Add(new EventSourceResult(channel, EventSourceStatus.Read, events.Count - before, null) { OldestRecord = oldest });
             }
             catch (EventLogNotFoundException)
             {
@@ -47,6 +48,14 @@ public sealed class WindowsEventLogProvider : IEventLogProvider
         }
 
         return new EventCollectionResult(since, events, sources);
+    }
+
+    // Without a filter, the reader starts at the oldest record, so this reads one record however large the log is.
+    private static DateTimeOffset? OldestRecord(string channel)
+    {
+        using var reader = new EventLogReader(new EventLogQuery(channel, PathType.LogName));
+        using var record = reader.ReadEvent();
+        return record?.TimeCreated is { } created ? new DateTimeOffset(created) : null;
     }
 
     private static void ReadChannel(string channel, DateTimeOffset? since, List<DiagnosticEvent> events, CancellationToken cancellationToken)

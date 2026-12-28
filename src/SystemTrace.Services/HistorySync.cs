@@ -28,8 +28,17 @@ public static class HistorySync
         var catalogChanged = store.GetSetting(CatalogVersionSetting) != provider.CatalogVersion;
         var from = catalogChanged ? null : store.GetLatestEventTime() - Overlap;
 
+        var collectedAt = DateTimeOffset.Now;
+        var lastImport = store.GetLastImportTime();
         var collection = await provider.CollectAsync(from, cancellationToken);
         var added = store.ImportEvents(collection.Events);
+        foreach (var source in collection.Sources)
+        {
+            if (source is { Status: EventSourceStatus.Read, OldestRecord: { } oldest })
+            {
+                store.ExtendLogCoverage(source.Source, oldest, collectedAt, lastImport);
+            }
+        }
 
         // Only recorded once every log was read, so a failed read is retried in full next time.
         if (catalogChanged && collection.Sources.All(s => s.Status is EventSourceStatus.Read or EventSourceStatus.NotFound))

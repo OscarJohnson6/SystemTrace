@@ -1,4 +1,5 @@
 using SystemTrace.Core.Analysis;
+using SystemTrace.Core.Models;
 
 namespace SystemTrace.Core.Tests;
 
@@ -28,6 +29,22 @@ public class TimelineTests
         Assert.Equal(At(2026, 11, 17, 0, 0), buckets[0].Start);
         Assert.Equal(1, buckets.Single(b => b.Start == At(2026, 11, 20, 0, 0)).Total);
         Assert.Equal(7, buckets.Count(b => b.Total == 0));
+    }
+
+    [Fact]
+    public void OnlyTimeNoLogCoversIsFolded()
+    {
+        var buckets = Timeline.Build([(At(2020, 3, 5, 8, 0), "x"), (At(2026, 12, 5, 8, 0), "x")], At(2020, 3, 1, 0, 0), At(2026, 12, 20, 0, 0), TimelineGranularity.Month);
+        LogCoverage[] coverage = [new("System", At(2020, 3, 1, 0, 0), At(2020, 5, 10, 0, 0)), new("System", At(2026, 9, 10, 0, 0), At(2026, 12, 20, 0, 0))];
+
+        var folded = Timeline.FoldGaps(buckets, coverage);
+
+        // March to May 2020 and September to December 2026 stay, including the quiet months, with one column between.
+        Assert.Equal(8, folded.Count);
+        var gap = Assert.Single(folded, b => b.NoRecords);
+        Assert.Equal((At(2020, 6, 1, 0, 0), At(2026, 9, 1, 0, 0)), (gap.Start, gap.End));
+        Assert.Equal(2, folded.Sum(b => b.Total));
+        Assert.Same(buckets, Timeline.FoldGaps(buckets, [])); // Unknown coverage: nothing can be called a gap.
     }
 
     [Fact]

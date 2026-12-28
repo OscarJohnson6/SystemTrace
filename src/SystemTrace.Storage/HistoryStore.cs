@@ -137,6 +137,16 @@ public sealed class HistoryStore : IDisposable
         );
         CREATE INDEX process_samples_by_time ON process_samples (utc_ticks);
         """,
+
+        // 8: the periods each system log was collected for, so a time nothing is known about isn't mistaken for a quiet one.
+        """
+        CREATE TABLE log_coverage (
+            id INTEGER PRIMARY KEY,
+            channel TEXT NOT NULL,
+            from_utc_ticks INTEGER NOT NULL,
+            to_utc_ticks INTEGER NOT NULL
+        );
+        """,
     ];
 
     private static readonly string[] EventParameterNames =
@@ -307,6 +317,86 @@ public sealed class HistoryStore : IDisposable
         }
 
         return events;
+    }
+
+    // ---- Log coverage ----
+
+    /// <summary>Every period the logs were collected for, oldest first per log, in this PC's time zone.</summary>
+    public IReadOnlyList<LogCoverage> GetLogCoverage()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT channel, from_utc_ticks, to_utc_ticks FROM log_coverage ORDER BY channel, from_utc_ticks";
+        using var reader = command.ExecuteReader();
+        var result = new List<LogCoverage>();
+        while (reader.Read())
+        {
+            result.Add(new LogCoverage(reader.GetString(0), Local(reader.GetInt64(1)), Local(reader.GetInt64(2))));
+        }
+
+        return result;
+
+        static DateTimeOffset Local(long utcTicks) => new DateTimeOffset(utcTicks, TimeSpan.Zero).ToLocalTime();
+    }
+
+    /// <summary>
+    /// Notes that a log was collected at <paramref name="collectedAt"/> when its oldest record was from <paramref name="oldest"/>.
+    /// If that is after the previous collection, records in between were lost, and a new period starts.
+    /// </summary>
+    /// <param name="lastImport">When events were last stored: stands in for the previous collection in a history from before coverage was kept.</param>
+    public void ExtendLogCoverage(string channel, DateTimeOffset oldest, DateTimeOffset collectedAt, DateTimeOffset? lastImport)
+    {
+        if (oldest > collectedAt)
+        {
+            return; // The clock was changed; this says nothing reliable.
+        }
+
+        using var transaction = _connection.BeginTransaction();
+        var last = Row("SELECT id, to_utc_ticks FROM log_coverage WHERE channel = $channel ORDER BY to_utc_ticks DESC LIMIT 1");
+        if (last is null && lastImport is { } import && Row("SELECT 0, MIN(timestamp_utc_ticks) FROM events WHERE channel = $channel") is { } first && first.Ticks < oldest.UtcTicks)
+        {
+            Run("INSERT INTO log_coverage (channel, from_utc_ticks, to_utc_ticks) VALUES ($channel, $a, $b)", first.Ticks, Math.Max(first.Ticks, import.UtcTicks));
+            last = Row("SELECT id, to_utc_ticks FROM log_coverage WHERE channel = $channel");
+        }
+
+        if (last is { } previous && oldest.UtcTicks <= previous.Ticks)
+        {
+            Run("UPDATE log_coverage SET to_utc_ticks = MAX(to_utc_ticks, $b) WHERE id = $a", previous.Id, collectedAt.UtcTicks);
+        }
+        else
+        {
+            Run("INSERT INTO log_coverage (channel, from_utc_ticks, to_utc_ticks) VALUES ($channel, $a, $b)", oldest.UtcTicks, collectedAt.UtcTicks);
+        }
+
+        transaction.Commit();
+
+        (long Id, long Ticks)? Row(string sql)
+        {
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$channel", channel);
+            using var reader = command.ExecuteReader();
+            return reader.Read() && !reader.IsDBNull(1) ? (reader.GetInt64(0), reader.GetInt64(1)) : null;
+        }
+
+        void Run(string sql, long a, long b)
+        {
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$channel", channel);
+            command.Parameters.AddWithValue("$a", a);
+            command.Parameters.AddWithValue("$b", b);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>When an event was last added; null for an empty history.</summary>
+    public DateTimeOffset? GetLastImportTime()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT MAX(imported_utc_ticks) FROM events";
+        return command.ExecuteScalar() is long ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
     }
 
     // ---- Settings ----

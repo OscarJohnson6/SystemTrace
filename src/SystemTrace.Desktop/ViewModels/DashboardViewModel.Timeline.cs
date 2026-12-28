@@ -19,7 +19,9 @@ public sealed partial class DashboardViewModel
     [ObservableProperty]
     public partial string? TimelineCrashNote { get; set; }
 
-    private const string NoCrashRecords = ". Crashes this far back aren't known: Windows had already overwritten its records";
+    private const string NoCrashRecords = ". Crashes then aren't known: Windows had already overwritten its records";
+
+    private const string GapReason = "no records. Windows overwrote its logs before SystemTrace was opened again, so nothing is known about this time";
 
     [ObservableProperty]
     public partial string TimelineTitle { get; set; } = "What happened";
@@ -45,27 +47,33 @@ public sealed partial class DashboardViewModel
         var granularity = Timeline.ChooseGranularity(now - from);
 
         const string Crash = "crash", Error = "error", Installed = "installed";
-        var buckets = Timeline.Build(
+        var buckets = Timeline.FoldGaps(Timeline.Build(
             overview.Analysis.Crashes.Select(c => (c.DetectedAt, Crash))
                 .Concat(overview.Events.Where(e => EventAnalyzer.RecurringKinds.Contains(e.Kind)).Select(e => (e.Timestamp, Error)))
                 .Concat(overview.Changes.Where(c => !c.Minor && IsFirstAppearance(c, overview)).Select(c => (c.FirstSeen, Installed))),
             from,
             now,
-            granularity);
+            granularity), overview.Coverage);
+        var crashLog = overview.Coverage.Where(c => c.Channel == LogCoverage.CrashLog).ToList();
 
         SelectedColumn = -1;
         TimelineColumns = buckets.Select((b, i) =>
         {
+            if (b.NoRecords)
+            {
+                return new TimelineColumn(b.Start, b.End, "gap", null, 0, 0, 0, CrashesUnknown: true, $"{GapRange(b.Start, b.End)}: {GapReason}") { NoRecords = true };
+            }
+
             var previous = i == 0 ? (DateTimeOffset?)null : buckets[i - 1].Start;
             var (label, group) = granularity == TimelineGranularity.Month
                 ? (b.Start.ToString("MMM", CultureInfo.InvariantCulture), previous?.Year == b.Start.Year ? null : b.Start.ToString("yyyy", CultureInfo.InvariantCulture))
                 : (b.Start.Day.ToString(CultureInfo.InvariantCulture), previous?.Month == b.Start.Month ? null : b.Start.ToString("MMM", CultureInfo.InvariantCulture));
             var (crashes, errors, installed) = (b.Counts.GetValueOrDefault(Crash), b.Counts.GetValueOrDefault(Error), b.Counts.GetValueOrDefault(Installed));
-            var unknown = overview.CrashRecordsStart is { } start && b.End <= start;
+            var unknown = crashes == 0 && crashLog.Count > 0 && !crashLog.Any(c => c.Overlaps(b.Start, b.End));
             return new TimelineColumn(
                 b.Start, b.End, label, group, crashes, errors, installed, unknown, $"{Range(b.Start, b.End)}: {CountText(crashes, errors, installed)}{(unknown ? NoCrashRecords : string.Empty)}");
         }).ToList();
-        TimelineCrashNote = overview.CrashRecordsStart is { } recordsStart ? $"No crash records before {recordsStart.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}" : null;
+        TimelineCrashNote = crashLog.Count > 0 && crashLog.Min(c => c.From) is var recordsStart ? $"No crash records before {recordsStart.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}" : null;
         TimelineTitle = $"What happened {WindowDescription(overview)}";
         TimelineHint = granularity switch
         {
@@ -92,6 +100,10 @@ public sealed partial class DashboardViewModel
         return parts.Count == 0 ? "nothing new" : string.Join(", ", parts);
     }
 
+    // With the year: a gap can span several.
+    private static string GapRange(DateTimeOffset start, DateTimeOffset end) =>
+        string.Create(CultureInfo.InvariantCulture, $"{start:MMM d, yyyy} to {end.AddHours(-12):MMM d, yyyy}");
+
     private static string Range(DateTimeOffset start, DateTimeOffset end) =>
         (end - start).TotalDays < 1.5
             ? start.ToString("dddd, MMM d", CultureInfo.InvariantCulture)
@@ -109,6 +121,12 @@ public sealed partial class DashboardViewModel
         }
 
         var column = TimelineColumns[value];
+        if (column.NoRecords)
+        {
+            DayHeading = $"{GapRange(column.Start, column.End)}: {GapReason}.";
+            return;
+        }
+
         DayHeading = $"{Range(column.Start, column.End)}: {CountText(column.Crashes, column.Errors, column.Installed)}{(column.CrashesUnknown ? NoCrashRecords : string.Empty)}";
         Replace(DayDetails, DayRows(_overview!, column));
     }
