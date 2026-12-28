@@ -1,0 +1,262 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SystemTrace.Desktop.ViewModels"
+             x:Class="SystemTrace.Desktop.Views.ProblemsView"
+             x:DataType="vm:DashboardViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="12" Margin="0,0,12,0">
+      <StackPanel DataContext="{Binding Problems}" x:DataType="vm:ProblemsViewModel" Spacing="2">
+        <SelectableTextBlock Text="{Binding Verdict}" FontSize="22" FontWeight="SemiBold" />
+        <SelectableTextBlock Classes="muted" Text="{Binding Subtitle}" TextWrapping="Wrap" />
+        <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Checked}" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <Border Classes="card" Padding="12,8" DataContext="{Binding Problems}" x:DataType="vm:ProblemsViewModel" IsVisible="{Binding HasLastAction}">
+        <Grid ColumnDefinitions="*,Auto">
+          <SelectableTextBlock Text="{Binding LastAction}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="small" Content="Undo" Command="{Binding UndoCommand}" />
+        </Grid>
+      </Border>
+
+      <ItemsControl ItemsSource="{Binding Problems.Problems}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ProblemItem">
+            <Expander Classes="side" IsExpanded="{Binding IsExpanded}" Margin="0,0,0,8" AutomationProperties.Name="{Binding Problem.Title}">
+              <Expander.Header>
+                <Grid ColumnDefinitions="*,Auto" Margin="0,10">
+                  <TextBlock Text="{Binding Problem.Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Classes="muted" Classes.critical="{Binding IsUrgent}" Text="{Binding UrgencyText}" VerticalAlignment="Center" Margin="12,0" />
+                </Grid>
+              </Expander.Header>
+              <StackPanel Spacing="14">
+                <SelectableTextBlock Classes="critical" Text="{Binding Problem.CameBack}" TextWrapping="Wrap" IsVisible="{Binding HasCameBack}" />
+                <Grid ColumnDefinitions="*,20,*,20,*">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="columnHeader" Text="What SystemTrace sees" />
+                    <SelectableTextBlock Text="{Binding Problem.Seen}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Classes="columnHeader" Text="Does it matter?" />
+                    <SelectableTextBlock Text="{Binding Problem.Matters}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="4" Spacing="4">
+                    <TextBlock Classes="columnHeader" Text="What to try" />
+                    <ItemsControl ItemsSource="{Binding Problem.Try}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <Grid ColumnDefinitions="14,*" Margin="0,0,0,4">
+                            <TextBlock Classes="muted" Text="&#x2022;" />
+                            <SelectableTextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Grid>
+
+                <StackPanel IsVisible="{Binding HasCrashes}">
+                  <TextBlock FontWeight="SemiBold" Text="Every crash" Margin="0,0,0,6" />
+                  <Grid ColumnDefinitions="120,2*,1.6*,1.8*,60" Margin="0,0,12,2">
+                    <TextBlock Classes="columnHeader" Text="Date" />
+                    <TextBlock Grid.Column="1" Classes="columnHeader" Text="What happened" />
+                    <TextBlock Grid.Column="2" Classes="columnHeader" Text="Windows calls it" />
+                    <TextBlock Grid.Column="3" Classes="columnHeader" Text="Installed in the week before" />
+                  </Grid>
+                  <ScrollViewer MaxHeight="420">
+                    <ItemsControl ItemsSource="{Binding Crashes}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CrashRowItem">
+                          <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,1,0,0" Padding="0,6">
+                            <Grid ColumnDefinitions="120,2*,1.6*,1.8*,60" Margin="0,0,12,0">
+                              <SelectableTextBlock Classes="muted" Text="{Binding When}" />
+                              <SelectableTextBlock Grid.Column="1" Text="{Binding What}" TextWrapping="Wrap" Margin="0,0,12,0" />
+                              <SelectableTextBlock Grid.Column="2" Classes="mono" FontSize="12" Text="{Binding Code}" TextWrapping="Wrap" Margin="0,0,12,0" />
+                              <SelectableTextBlock Grid.Column="3" Classes="muted" Text="{Binding InstalledBefore}" TextWrapping="Wrap" Margin="0,0,12,0" />
+                              <Button Grid.Column="4" Classes="dates" Content="Details" FontSize="12">
+                                <Button.Flyout>
+                                  <Flyout Placement="BottomEdgeAlignedRight">
+                                    <StackPanel Spacing="6" MaxWidth="480">
+                                      <SelectableTextBlock Text="{Binding Notes}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                      <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Evidence}" TextWrapping="Wrap" />
+                                      <StackPanel IsVisible="{Binding HasMoreInstalled}" Spacing="2">
+                                        <TextBlock Classes="columnHeader" Text="Installed in the week before" />
+                                        <ScrollViewer MaxHeight="200">
+                                          <SelectableTextBlock FontSize="12" Text="{Binding AllInstalledBefore}" TextWrapping="Wrap" />
+                                        </ScrollViewer>
+                                      </StackPanel>
+                                      <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                                 Text="The time is when Windows recorded it after restarting; the failure itself happened shortly before." />
+                                      <Button Classes="small" Content="Show recorded load before this crash" IsVisible="{Binding HasRecording}"
+                                              Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).ShowCrashRecordingCommand}" CommandParameter="{Binding}" />
+                                      <Button Classes="small" Content="Mark only this kind of crash..."
+                                              Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}" CommandParameter="{Binding Finding}" />
+                                    </StackPanel>
+                                  </Flyout>
+                                </Button.Flyout>
+                              </Button>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto,8,Auto">
+                  <StackPanel VerticalAlignment="Center">
+                    <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding FoundIn}" />
+                    <Button Classes="dates" Content="Read the crash files (optional, for advanced users)" FontSize="12" Margin="0,4,0,0"
+                            IsVisible="{Binding OffersCrashFiles}" Click="ShowCrashFiles" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="I fixed this" IsVisible="{Binding Problem.CanMarkFixed}"
+                          Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).Problems.MarkFixedCommand}" CommandParameter="{Binding}" />
+                  <Button Grid.Column="3" Content="Ignore it"
+                          Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).Problems.IgnoreCommand}" CommandParameter="{Binding}" />
+                </Grid>
+              </StackPanel>
+            </Expander>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="card" IsVisible="{Binding Problems.HasNoProblems}">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Margin="0,0,16,0">
+            <TextBlock Classes="heading" Text="Does something still feel wrong?" Margin="0,0,0,4" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Start a recording, then use the PC until it happens again. SystemTrace shows what was busy at that moment." />
+          </StackPanel>
+          <Button Grid.Column="1" Content="Start a recording" Command="{Binding BeginRecordingCommand}" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <!-- Not problems: things only the user can judge. -->
+      <Border Classes="card" DataContext="{Binding Problems}" x:DataType="vm:ProblemsViewModel" IsVisible="{Binding HasQuestions}">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="heading" Text="Is this normal for you?" Margin="0" />
+          <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Not counted as problems. SystemTrace can't tell whether you expect these." />
+          <ItemsControl ItemsSource="{Binding Questions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:QuestionItem">
+                <Grid ColumnDefinitions="*,Auto,8,Auto" Margin="0,8,0,0">
+                  <StackPanel Margin="0,0,16,0">
+                    <SelectableTextBlock Text="{Binding Question.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <SelectableTextBlock Text="{Binding Question.Detail}" TextWrapping="Wrap" />
+                    <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding FoundIn}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="small" Content="Yes, that's normal" VerticalAlignment="Center"
+                          Command="{Binding $parent[ItemsControl].((vm:ProblemsViewModel)DataContext).MarkNormalCommand}" CommandParameter="{Binding}" />
+                  <Button Grid.Column="3" Classes="small" Content="No, look into it" VerticalAlignment="Center"
+                          Command="{Binding $parent[ItemsControl].((vm:ProblemsViewModel)DataContext).MarkNotNormalCommand}" CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Expander Classes="side" Header="{Binding Problems.SettledHeader}" IsVisible="{Binding Problems.HasSettled}">
+        <ItemsControl ItemsSource="{Binding Problems.Settled}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SettledRow">
+              <Grid ColumnDefinitions="*,Auto,8,Auto" Margin="0,4">
+                <StackPanel Margin="0,0,16,0">
+                  <SelectableTextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                  <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Status}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="small" Content="Edit..." ToolTip.Tip="Change the date or add a note"
+                        Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).EditSettledCommand}" CommandParameter="{Binding}" />
+                <Button Grid.Column="3" Classes="small" Content="Undo"
+                        Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).Problems.RestoreCommand}" CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Expander>
+
+      <!-- The evidence files behind crashes, and hardware test results. Only shown when there are any. -->
+      <Expander x:Name="CrashFiles" Classes="side" Header="Crash files and hardware tests" IsVisible="{Binding HasDumpsOrTests}"
+                IsExpanded="{Binding DumpsExpanded}">
+              <StackPanel Spacing="4">
+                <!-- Dump analysis progress: what it's doing, a bar that fills per dump, and a countdown estimate. -->
+                <Border Padding="10" CornerRadius="6" Background="{DynamicResource PageBrush}" IsVisible="{Binding DumpProgress.IsActive}" Margin="0,6,0,0">
+                  <StackPanel Spacing="4">
+                    <SelectableTextBlock Text="{Binding DumpProgress.Step}" TextWrapping="Wrap" />
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding DumpProgress.Percent}" Height="8" />
+                    <TextBlock Classes="muted" FontSize="12" Text="{Binding DumpProgress.Remaining}" />
+                  </StackPanel>
+                </Border>
+
+                <StackPanel Spacing="4" Margin="0,6,0,0">
+                <StackPanel IsVisible="{Binding HasCrashDumps}">
+                  <TextBlock Classes="columnHeader" Text="Crash dumps" Margin="0,0,0,2" />
+                  <ItemsControl ItemsSource="{Binding CrashDumps}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DumpItem">
+                        <Grid ColumnDefinitions="140,*" Margin="0,3">
+                          <SelectableTextBlock Classes="muted" Text="{Binding When}" />
+                          <StackPanel Grid.Column="1">
+                            <SelectableTextBlock Classes="mono" Text="{Binding FileName}" IsVisible="{Binding OnDisk}" />
+                            <SelectableTextBlock Classes="mono muted" Text="{Binding FileName}" IsVisible="{Binding !OnDisk}" TextDecorations="Strikethrough" />
+                            <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
+                            <!-- Analysis results, once dumps have been analyzed: the header's facts, then the debugger's interpretation. -->
+                            <SelectableTextBlock Classes="mono" FontSize="12" Text="{Binding Header}" TextWrapping="Wrap" IsVisible="{Binding HasHeader}" Margin="0,2,0,0" />
+                            <SelectableTextBlock FontSize="12" Text="{Binding Debugger}" TextWrapping="Wrap" IsVisible="{Binding HasDebugger}" />
+                            <SelectableTextBlock Classes="muted" FontSize="12" FontStyle="Italic" Text="{Binding Warning}" TextWrapping="Wrap" IsVisible="{Binding HasWarning}" />
+                            <Button Classes="small" Content="Call stack..." HorizontalAlignment="Left" Margin="0,3,0,0" IsVisible="{Binding HasStack}">
+                              <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedLeft">
+                                  <StackPanel Spacing="2" MaxWidth="720">
+                                    <TextBlock Classes="columnHeader" Text="Crashing thread, innermost call first" Margin="0,0,0,4" />
+                                    <ItemsControl ItemsSource="{Binding Stack}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                          <SelectableTextBlock Classes="mono" FontSize="12" Text="{Binding}" />
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </StackPanel>
+                                </Flyout>
+                              </Button.Flyout>
+                            </Button>
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,8">
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="{Binding DumpsPending}" IsVisible="{Binding DumpsPending, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Button Grid.Column="1" Classes="small" Content="Analyze dumps..." Command="{Binding OpenDumpDialogCommand}" IsEnabled="{Binding !IsBusy}"
+                            ToolTip.Tip="Read each dump's header, and run the Windows debugger's analysis when it's installed." />
+                  </Grid>
+                </StackPanel>
+
+                <TextBlock Classes="columnHeader" Text="Hardware tests" Margin="0,0,0,2" IsVisible="{Binding HasHardwareTests}" />
+                <ItemsControl ItemsSource="{Binding HardwareTests}" IsVisible="{Binding HasHardwareTests}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TestItem">
+                      <Grid ColumnDefinitions="140,*" Margin="0,3">
+                        <SelectableTextBlock Classes="muted" Text="{Binding When}" />
+                        <StackPanel Grid.Column="1">
+                          <!-- WrapPanel: a long outcome ("Stopped after finding errors") moves to its own line instead of being cut off. -->
+                          <WrapPanel>
+                            <SelectableTextBlock Text="{Binding Name}" Margin="0,0,6,0" />
+                            <SelectableTextBlock Classes="critical" Text="{Binding Outcome}" IsVisible="{Binding FoundErrors}" />
+                            <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Outcome}" IsVisible="{Binding !FoundErrors}" />
+                          </WrapPanel>
+                          <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="muted" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" IsVisible="{Binding HasHardwareTests}"
+                           Text="A failed test is the hardware reporting its own fault. Windows Memory Diagnostic doesn't say which module; test modules one at a time to find it." />
+                </StackPanel>
+              </StackPanel>
+      </Expander>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

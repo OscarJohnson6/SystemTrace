@@ -214,7 +214,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
                 null => string.Empty,
                 { Problem: { } problem } => $" Crash dumps: {problem}",
                 { Analyzed: 0 } => " No new crash dumps to analyze.",
-                { } run => $" Analyzed {run.Analyzed} crash dump(s), {run.WithDebugger} with the debugger; see the dashboard.",
+                { } run => $" Analyzed {run.Analyzed} crash dump(s), {run.WithDebugger} with the debugger; see the Problems tab.",
             };
             ScanStatus = $"Saved scan #{result.Saved.Id}.{dumps}";
             SelectedScan = null;

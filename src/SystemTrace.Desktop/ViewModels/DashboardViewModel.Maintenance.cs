@@ -57,7 +57,7 @@ public sealed partial class DashboardViewModel
     {
         var removed = 0;
         IsWipeOpen = false;
-        if (await TryWriteAsync(store => removed = store.ClearResolutions()))
+        if (await TryWriteAsync(store => removed = ProblemLoader.ClearAnswers(store)))
         {
             await RefreshCommand.ExecuteAsync(null);
             Status = $"Removed {removed} resolution(s) and ignore(s). Every finding is active again.";

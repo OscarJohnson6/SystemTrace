@@ -60,6 +60,23 @@ public class ChangeTimelineTests
             bursts.Select(b => b.Changes.Select(c => c.Name).ToArray()).ToArray());
     }
 
+    [Theory]
+    [InlineData(ChangeType.ProgramInstalled, "Tool", "1.0", "Tool", "1.1", "1.0")]
+    [InlineData(ChangeType.WindowsUpdate, "2026-11 Security Update (KB5000001)", "KB5000001", "2026-12 Security Update (KB5000002)", "KB5000002", "KB5000001")]
+    [InlineData(ChangeType.ProgramInstalled, "Runtime - 8.0.1", "8.0.1", "Runtime - 8.0.2", "8.0.2", "8.0.1")]
+    [InlineData(ChangeType.ProgramInstalled, "Runtime - 8.0.1", "8.0.1", "Runtime - 10.0.1", "10.0.1", null)] // Installed side by side, not replaced.
+    [InlineData(ChangeType.ProgramInstalled, "Tool", "1.0", "Other", "1.1", null)]
+    public void TheEarlierVersionIsFoundEvenBeforeThePeriod(ChangeType type, string oldName, string oldVersion, string newName, string newVersion, string? expected)
+    {
+        DiagnosticEvent Installed(DateTimeOffset at, string name, string version) =>
+            Change(at, type, name) with { Change = new SystemChange(type, name, version, Minor: false) };
+
+        var group = Assert.Single(ChangeTimeline.Build(
+            [Installed(Now.AddDays(-40), oldName, oldVersion), Installed(Now.AddDays(-2), newName, newVersion)], Now.AddDays(-7), null));
+
+        Assert.Equal(expected, group.EarlierVersion);
+    }
+
     private static DiagnosticEvent Change(DateTimeOffset at, ChangeType type, string name, string provider = "MsiInstaller") =>
         new(provider, "System", 1, at, EventSeverity.Information, EventKind.SystemChange)
         {

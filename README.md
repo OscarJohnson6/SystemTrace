@@ -88,8 +88,15 @@ dotnet run --project src/SystemTrace.Cli -- events --since 30d
 dotnet run --project src/SystemTrace.Desktop
 ```
 
-A dashboard with day/week/month timeline charts, findings that need attention (resolve or unresolve them in
-place), recent crashes, crash dumps with their analysis, what was installed when (also marked on the crash chart), the current configuration, notes, and recurring events.
+The **Dashboard** says whether anything needs a look, and shows crashes, errors and installs on one timeline: click a day
+to see what happened then. Below it is what was installed or updated, with the version it replaced when Windows logged one.
+A side list has recent and repeated errors, your notes and this PC's configuration.
+
+The **Problems** tab explains each problem in plain words (what SystemTrace sees, whether it matters, what to try), lists
+every crash behind it, and combines the Windows logs with recordings, deep scans and the hardware. Mark one as fixed and it
+comes back only if it happens again. Heavy use, such as a game using the whole graphics card, is a question instead:
+"Is this normal for you?" Crash files and hardware tests are at the bottom, for those who want them.
+
 The **Recordings** tab starts and stops **live recording**, which samples CPU, memory, disk and GPU load every
 second, with the busiest programs every 5 seconds, and keeps the last 24 hours, so the minutes before a crash or freeze are preserved. It charts each
 session, exports any of them as JSON, and a crash with a recording before it gets a "Show recorded load before

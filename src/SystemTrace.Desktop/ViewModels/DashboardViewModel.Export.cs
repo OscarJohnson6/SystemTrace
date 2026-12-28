@@ -11,8 +11,9 @@ namespace SystemTrace.Desktop.ViewModels;
 public enum AppTab
 {
     Dashboard = 0,
-    Recordings = 1,
-    System = 2,
+    Problems = 1,
+    Recordings = 2,
+    System = 3,
 }
 
 // The header's Export button and the current tab. One Export button whose meaning follows the tab, so it always
@@ -34,11 +35,16 @@ public sealed partial class DashboardViewModel
 
     public bool IsDashboardTab => CurrentTab == AppTab.Dashboard;
 
+    /// <summary>The dashboard and the problems both cover the chosen period; recordings and scans don't.</summary>
+    public bool UsesPeriod => CurrentTab is AppTab.Dashboard or AppTab.Problems;
+
     private readonly ReportExport _reportExport;
+    private readonly ProblemsExport _problemsExport;
 
     /// <summary>What the Export button exports right now.</summary>
     public IExportSource CurrentExport => CurrentTab switch
     {
+        AppTab.Problems => _problemsExport,
         AppTab.Recordings => Recordings,
         AppTab.System => SystemTab,
         _ => _reportExport,
@@ -54,7 +60,7 @@ public sealed partial class DashboardViewModel
     // Called by the generated SelectedTab setter: refresh everything that depends on the tab, and remember it.
     partial void OnSelectedTabChanged(int value)
     {
-        foreach (var name in new[] { nameof(CurrentTab), nameof(IsDashboardTab), nameof(CurrentExport), nameof(ExportLabel), nameof(SaveLabel), nameof(CanExportCurrent) })
+        foreach (var name in new[] { nameof(CurrentTab), nameof(IsDashboardTab), nameof(UsesPeriod), nameof(CurrentExport), nameof(ExportLabel), nameof(SaveLabel), nameof(CanExportCurrent) })
         {
             OnPropertyChanged(name);
         }

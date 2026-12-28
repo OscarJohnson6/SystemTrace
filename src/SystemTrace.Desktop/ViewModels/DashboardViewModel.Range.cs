@@ -69,7 +69,7 @@ public sealed partial class DashboardViewModel
     private string WindowDescription(EventOverview overview) =>
         SelectedWindow.IsCustom && overview.Since is { } since
             ? $"from {since.LocalDateTime:yyyy-MM-dd} to {(overview.Until ?? DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd}"
-            : $"in {SelectedWindow.Label.ToLowerInvariant()}";
+            : SelectedWindow.Since == "all" ? "in all saved history" : $"in the {SelectedWindow.Label.ToLowerInvariant()}";
 
     private static DateTimeOffset LocalMidnight(DateTime date)
     {

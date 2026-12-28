@@ -119,7 +119,7 @@ public sealed partial class DashboardViewModel
 
         IsBusy = true;
         DumpsExpanded = true;
-        Status = "Analyzing crash dumps; progress is shown in the Crash dumps and tests card.";
+        Status = "Analyzing crash dumps; progress is shown under Crash files and hardware tests.";
         DumpProgress.Start("Preparing...");
         var progress = new Progress<DumpAnalysisProgress>(p => DumpProgress.Report(p.Message, p.Done, p.Total));
         try

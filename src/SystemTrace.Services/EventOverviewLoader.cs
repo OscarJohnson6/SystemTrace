@@ -18,6 +18,12 @@ public sealed record EventOverview(
 
     /// <summary>Updates, drivers, services and programs installed or removed in the window, grouped.</summary>
     public IReadOnlyList<ChangeGroup> Changes { get; init; } = [];
+
+    /// <summary>The same, starting a week earlier: what was new just before the window's first crash matters too.</summary>
+    public IReadOnlyList<ChangeGroup> ChangesWithLead { get; init; } = [];
+
+    /// <summary>The oldest event ever stored, so "nothing was installed before it" and "not known" stay different.</summary>
+    public DateTimeOffset? HistoryStart { get; init; }
 }
 
 public static class EventOverviewLoader
@@ -47,7 +53,13 @@ public static class EventOverviewLoader
         var analysis = EventAnalyzer.Analyze(events);
         var findings = FindingReview.Review(analysis, events, store.GetResolutions());
         // Changes look at all of history, so a driver installed long ago and reinstalled now isn't mistaken for new.
-        var changes = ChangeTimeline.Build(since is null ? events : store.GetEvents(), since, until);
-        return new EventOverview(since, sources, events, analysis, findings) { Until = until, Changes = changes };
+        var history = since is null ? events : store.GetEvents();
+        return new EventOverview(since, sources, events, analysis, findings)
+        {
+            Until = until,
+            Changes = ChangeTimeline.Build(history, since, until),
+            ChangesWithLead = ChangeTimeline.Build(history, since - ProblemBuilder.LeadTime, until),
+            HistoryStart = history.Count == 0 ? null : history.Min(e => e.Timestamp),
+        };
     }
 }

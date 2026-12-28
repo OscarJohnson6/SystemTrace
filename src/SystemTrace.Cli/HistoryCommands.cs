@@ -90,7 +90,7 @@ internal static class HistoryCommands
         }
 
         using var store = HistoryStore.Open(path);
-        Console.WriteLine($"Removed {store.ClearResolutions()} resolution(s) and ignore(s).");
+        Console.WriteLine($"Removed {ProblemLoader.ClearAnswers(store)} resolution(s) and ignore(s).");
         await Task.CompletedTask;
         return 0;
     }

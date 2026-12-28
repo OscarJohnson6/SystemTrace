@@ -1,0 +1,296 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SystemTrace.Desktop.ViewModels"
+             xmlns:controls="using:SystemTrace.Desktop.Controls"
+             x:Class="SystemTrace.Desktop.Views.DashboardView"
+             x:DataType="vm:DashboardViewModel">
+  <!-- The verdict on top; below it the graph and table, and a side list. Those two scroll separately. -->
+  <Grid RowDefinitions="Auto,16,*">
+
+    <Border Classes="card">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+          <SelectableTextBlock Text="{Binding Verdict}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <SelectableTextBlock Classes="muted" Text="{Binding VerdictDetail}" TextWrapping="Wrap" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="accent" Content="See what to do" VerticalAlignment="Center"
+                Command="{Binding OpenProblemsCommand}" IsVisible="{Binding HasProblems}" />
+        <!-- Nothing found: the two ways to look further, with when they were last used. -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasNoProblems}">
+          <Button Command="{Binding BeginRecordingCommand}" AutomationProperties.Name="Start a recording">
+            <StackPanel>
+              <TextBlock Text="Start a recording" />
+              <TextBlock Classes="muted" FontSize="12" Text="{Binding LastRecordingText}" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding OpenDeepScanCommand}" AutomationProperties.Name="Run a deep scan">
+            <StackPanel>
+              <TextBlock Text="Run a deep scan..." />
+              <TextBlock Classes="muted" FontSize="12" Text="{Binding LastScanText}" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="3.3*,16,*">
+
+      <!-- ===== Graph and table ===== -->
+      <ScrollViewer>
+        <StackPanel Spacing="16">
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="heading" Text="{Binding TimelineTitle}" Margin="0" />
+              <controls:TimelineChart Height="270" AutomationProperties.Name="Timeline"
+                                      Columns="{Binding TimelineColumns}" SelectedIndex="{Binding SelectedColumn}"
+                                      CrashBrush="{DynamicResource CrashMarkBrush}" ErrorBrush="{DynamicResource ErrorBarBrush}"
+                                      InstalledBrush="{DynamicResource InstalledBrush}" TextBrush="{DynamicResource MutedBrush}" />
+              <WrapPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
+                  <Path Data="M 0,0 L 9,9 M 9,0 L 0,9" Stroke="{DynamicResource CrashMarkBrush}" StrokeThickness="2.5" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" FontSize="12" Text="Crash or unexpected shutdown" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
+                  <Border Width="9" Height="9" Background="{DynamicResource ErrorBarBrush}" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" FontSize="12" Text="Errors" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0">
+                  <Path Data="M 5,0 L 10,5 L 5,10 L 0,5 Z" Fill="{DynamicResource InstalledBrush}" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" FontSize="12" Text="Something new installed" />
+                </StackPanel>
+                <TextBlock Classes="muted" FontSize="12" FontStyle="Italic" Text="{Binding TimelineHint}" />
+              </WrapPanel>
+
+              <!-- The selected day: each crash, install and distinct error. -->
+              <Border Padding="12" CornerRadius="6" Background="{DynamicResource PageBrush}" IsVisible="{Binding HasDayDetails}">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <SelectableTextBlock FontWeight="SemiBold" Text="{Binding DayHeading}" TextWrapping="Wrap" />
+                    <Button Grid.Column="1" Classes="small" Content="Close" Command="{Binding CloseDayDetailsCommand}" />
+                  </Grid>
+                  <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding DayDetails}" Margin="0,0,12,0">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BarDetailRow">
+                          <Grid ColumnDefinitions="70,*,170,190" Margin="0,2">
+                            <SelectableTextBlock Text="{Binding Count}" FontWeight="SemiBold" />
+                            <SelectableTextBlock Grid.Column="1" Text="{Binding What}" TextWrapping="Wrap" Margin="0,0,12,0" />
+                            <SelectableTextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding Source}" TextWrapping="Wrap" />
+                            <SelectableTextBlock Grid.Column="3" Classes="muted" FontSize="12" Text="{Binding When}" TextWrapping="Wrap" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="heading" Text="Installed and updated" Margin="0" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="1" Content="Include routine updates" IsChecked="{Binding ShowRoutineChanges}"
+                          ToolTip.Tip="Defender definition updates (several a day) and Microsoft Store app updates" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding InstallFilters}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:InstallFilter">
+                    <Button Classes="small filter" Classes.chosen="{Binding IsSelected}" Content="{Binding Label}" Margin="0,0,6,0"
+                            Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).FilterInstallsCommand}" CommandParameter="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <Grid ColumnDefinitions="122,2.2*,120,1.4*,1.7*" Margin="8,4,8,0">
+                <Button Classes="text" Command="{Binding SortInstallsByDateCommand}">
+                  <TextBlock Classes="columnHeader" Text="{Binding DateHeader}" />
+                </Button>
+                <Button Grid.Column="1" Classes="text" Command="{Binding SortInstallsByNameCommand}">
+                  <TextBlock Classes="columnHeader" Text="{Binding NameHeader}" />
+                </Button>
+                <TextBlock Grid.Column="2" Classes="columnHeader" Text="Type" />
+                <TextBlock Grid.Column="3" Classes="columnHeader" Text="Version" />
+                <TextBlock Grid.Column="4" Classes="columnHeader" Text="What it is" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Installs}">
+                <ItemsControl.Styles>
+                  <Style Selector="Border.row">
+                    <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+                    <Setter Property="BorderThickness" Value="0,1,0,0" />
+                    <Setter Property="Padding" Value="8,6" />
+                  </Style>
+                  <Style Selector="Border.marked">
+                    <Setter Property="Background" Value="{DynamicResource PageBrush}" />
+                  </Style>
+                </ItemsControl.Styles>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:InstallRow">
+                    <Border Classes="row" Classes.marked="{Binding IsMarked}">
+                      <Grid ColumnDefinitions="122,2.2*,120,1.4*,1.7*">
+                        <Button Classes="text" ToolTip.Tip="Show what else happened then"
+                                Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).SelectInstallDayCommand}" CommandParameter="{Binding}">
+                          <TextBlock Classes="muted" Text="{Binding When}" />
+                        </Button>
+                        <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                          <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Details}" />
+                          <TextBlock Foreground="{DynamicResource LeadBrush}" FontSize="12" Text="{Binding Lead}" IsVisible="{Binding HasLead}" />
+                          <!-- The rest of one installer run, in a pop-up so a 30-package SDK install stays one row. -->
+                          <Button Classes="dates" Content="{Binding OthersLabel}" FontSize="12" IsVisible="{Binding HasOthers}">
+                            <Button.Flyout>
+                              <Flyout Placement="BottomEdgeAlignedLeft">
+                                <ScrollViewer MaxHeight="400">
+                                  <ItemsControl ItemsSource="{Binding Others}" MaxWidth="560">
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate x:DataType="x:String">
+                                        <SelectableTextBlock FontSize="12" Text="{Binding}" TextWrapping="Wrap" Margin="0,1" />
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </ScrollViewer>
+                              </Flyout>
+                            </Button.Flyout>
+                          </Button>
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Type}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                        <StackPanel Grid.Column="3" Margin="0,0,12,0">
+                          <SelectableTextBlock Text="{Binding Version}" TextWrapping="Wrap" />
+                          <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Earlier}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <SelectableTextBlock Grid.Column="4" Classes="muted" Text="{Binding What}" TextWrapping="Wrap" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="quiet" Content="{Binding MoreInstallsLabel}" Command="{Binding ShowMoreInstallsCommand}" IsVisible="{Binding HasMoreInstalls}" />
+              <TextBlock Classes="muted" FontSize="12" Text="{Binding InstallsNote}" TextWrapping="Wrap"
+                         IsVisible="{Binding InstallsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         Text="Only what Windows logs is listed, so some programs are missing; a deep scan lists all of them. Something installed shortly before a crash is a clue, not proof." />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===== Side list ===== -->
+      <ScrollViewer Grid.Column="2">
+        <StackPanel Spacing="8">
+          <Expander Classes="side" Header="Recent errors" IsExpanded="True">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="muted" Text="None in this period." IsVisible="{Binding !HasRecentErrors}" />
+              <ItemsControl ItemsSource="{Binding RecentErrors}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ErrorItem">
+                    <StackPanel Margin="0,3">
+                      <SelectableTextBlock Text="{Binding Simple}" TextWrapping="Wrap" />
+                      <TextBlock Classes="muted" FontSize="12" Text="{Binding When}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="quiet" Content="{Binding RecentErrorsLabel}" Command="{Binding ToggleRecentErrorsCommand}" IsVisible="{Binding HasMoreRecentErrors}" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="side" Header="Repeated errors" IsExpanded="True">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="muted" Text="None in this period." IsVisible="{Binding !HasRepeatedErrors}" />
+              <ItemsControl ItemsSource="{Binding RepeatedErrors}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ErrorItem">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                      <StackPanel Margin="0,0,8,0">
+                        <StackPanel IsVisible="{Binding !$parent[ItemsControl].((vm:DashboardViewModel)DataContext).ShowExactErrors}">
+                          <SelectableTextBlock Text="{Binding Simple}" TextWrapping="Wrap" />
+                          <TextBlock Classes="muted" FontSize="12" Text="{Binding Last}" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).ShowExactErrors}">
+                          <SelectableTextBlock FontSize="12" Text="{Binding Exact}" TextWrapping="Wrap" />
+                          <SelectableTextBlock Classes="mono muted" FontSize="11" Text="{Binding Source}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Finding.Status}" TextWrapping="Wrap" IsVisible="{Binding Finding.HasStatus}" />
+                      </StackPanel>
+                      <!-- The count opens the dates and the choice to resolve it, so the list itself stays quiet. -->
+                      <Button Grid.Column="1" Classes="dates" ToolTip.Tip="Dates, and marking it as fixed or ignored" AutomationProperties.Name="{Binding Count}">
+                        <TextBlock Text="{Binding Count}" />
+                        <Button.Flyout>
+                          <Flyout Placement="BottomEdgeAlignedRight">
+                            <StackPanel Spacing="6">
+                              <Button Classes="small" Content="Fixed or ignore..." IsVisible="{Binding Finding.CanResolve}"
+                                      Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).BeginResolveCommand}" CommandParameter="{Binding Finding}" />
+                              <Button Classes="small" Content="{Binding Finding.UndoLabel}" IsVisible="{Binding Finding.CanUnresolve}"
+                                      Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).UnresolveCommand}" CommandParameter="{Binding Finding}" />
+                              <TextBlock Classes="columnHeader" Text="{Binding Finding.DateListHeader}" />
+                              <ScrollViewer MaxHeight="300">
+                                <ItemsControl ItemsSource="{Binding Finding.Dates}" Margin="0,0,12,0">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                      <SelectableTextBlock Classes="mono" FontSize="12" Text="{Binding}" Margin="0,1" />
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </ScrollViewer>
+                            </StackPanel>
+                          </Flyout>
+                        </Button.Flyout>
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasRepeatedErrors}">
+                <TextBlock Classes="muted" FontSize="12" FontStyle="Italic" Text="Show exact error" VerticalAlignment="Center" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding ShowExactErrors}" OnContent="" OffContent="" MinWidth="0" Margin="0,-6"
+                              AutomationProperties.Name="Show exact error" />
+              </Grid>
+            </StackPanel>
+          </Expander>
+
+          <!-- Notes: record changes (BIOS settings, hardware) to compare stability around them. -->
+          <Expander Classes="side" Header="Your notes">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         Text="Write down changes you make, such as BIOS settings or new hardware, with when they happened." />
+              <TextBox Text="{Binding NoteText}" PlaceholderText="What changed" />
+              <TextBox Text="{Binding NoteWhen}" PlaceholderText="When: 2026-11-08 14:30, 3d or now" />
+              <Button Content="Add note" Command="{Binding AddNoteCommand}" />
+              <SelectableTextBlock Classes="critical" Text="{Binding NoteError}" TextWrapping="Wrap"
+                                   IsVisible="{Binding NoteError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <ItemsControl ItemsSource="{Binding Notes}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NoteItem">
+                    <StackPanel Margin="0,4">
+                      <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding When}" />
+                        <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Id}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="side" Header="This PC">
+            <ItemsControl ItemsSource="{Binding Configuration}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ConfigurationLine">
+                  <StackPanel Margin="0,3">
+                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Label}" />
+                    <SelectableTextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

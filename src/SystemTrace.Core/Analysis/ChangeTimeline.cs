@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using SystemTrace.Core.Models;
 
 namespace SystemTrace.Core.Analysis;
@@ -25,6 +26,12 @@ public sealed record ChangeGroup(
     bool AtLogStart,
     string? Path)
 {
+    /// <summary>
+    /// The version of the same thing logged before this one; null when none was, which doesn't mean it's new: the logs only
+    /// reach back so far, and drivers registered as services are logged without a version.
+    /// </summary>
+    public string? EarlierVersion { get; init; }
+
     /// <summary>It first appeared within the period shown: a real change then, not a repeat of something older.</summary>
     public bool IsNewInPeriod(DateTimeOffset? since) => since is null || FirstSeen >= since;
 }
@@ -43,7 +50,7 @@ public sealed record ChangeBurst(IReadOnlyList<ChangeGroup> Changes)
 }
 
 /// <summary>Groups change events (updates, drivers, services, programs) for a period. Pure, so it is tested with made-up events.</summary>
-public static class ChangeTimeline
+public static partial class ChangeTimeline
 {
     /// <summary>A first occurrence this close to the oldest stored event from the same log counts as "at the start of the logs".</summary>
     private static readonly TimeSpan LogStartTolerance = TimeSpan.FromHours(1);
@@ -63,7 +70,7 @@ public static class ChangeTimeline
 
         bool InPeriod(DateTimeOffset t) => (since is null || t >= since) && (until is null || t <= until);
 
-        return all
+        var groups = all
             .Where(e => e.Change is not null)
             .GroupBy(e => (e.Change!.Type, e.Change.Name, Version: e.Change.Type is ChangeType.DriverInstalled or ChangeType.ServiceInstalled ? null : e.Change.Version))
             .Select(g =>
@@ -84,10 +91,38 @@ public static class ChangeTimeline
                     atLogStart,
                     ordered[^1].FilePath);
             })
+            .ToList();
+
+        // Earlier versions are looked up in all of history, not only in the period shown.
+        var versions = groups
+            .Where(c => c.Version is not null && c.Type != ChangeType.ProgramRemoved)
+            .ToLookup(c => (c.Type, Product(c)));
+        return groups
             .Where(c => c.TimesInPeriod.Count > 0)
+            .Select(c => c.Version is null || c.Type == ChangeType.ProgramRemoved
+                ? c
+                : c with { EarlierVersion = versions[(c.Type, Product(c))].Where(e => e.FirstSeen < c.FirstSeen && e.Version != c.Version).MaxBy(e => e.FirstSeen)?.Version })
             .OrderByDescending(c => c.TimesInPeriod[^1])
             .ToList();
     }
+
+    /// <summary>
+    /// The name without its version, month and KB number, so this month's update matches last month's. A program with its
+    /// version in its name is often installed next to other versions (.NET 8 and 10), so there the major version stays.
+    /// </summary>
+    private static string Product(ChangeGroup change)
+    {
+        var name = VersionText().Replace(change.Name, " ");
+        name = string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+        var sideBySide = change.Type == ChangeType.ProgramInstalled && VersionNumber().IsMatch(change.Name);
+        return sideBySide ? $"{name}|{change.Version!.Split('.')[0]}" : name;
+    }
+
+    [GeneratedRegex(@"^\d{4}-\d{2}\s|\(?KB\d+\)?|\(?\bv?\d+(\.\d+)+\)?", RegexOptions.IgnoreCase)]
+    private static partial Regex VersionText();
+
+    [GeneratedRegex(@"\d+(\.\d+)+")]
+    private static partial Regex VersionNumber();
 
     /// <summary>Changes of one type this close together come from one installation, e.g. an SDK installing 30 packages.</summary>
     public static readonly TimeSpan BurstGap = TimeSpan.FromMinutes(5);
