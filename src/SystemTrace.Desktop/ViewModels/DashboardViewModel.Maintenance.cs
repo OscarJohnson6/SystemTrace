@@ -35,28 +35,28 @@ public sealed partial class DashboardViewModel
     public string WindowTitle => IsTestDatabase ? "SystemTrace (test database)" : "SystemTrace";
 
     [ObservableProperty]
-    public partial bool IsWipeOpen { get; set; }
+    public partial bool IsSettingsOpen { get; set; }
 
     /// <summary>Exactly what "Delete all data" removes, one path per line.</summary>
     [ObservableProperty]
     public partial string DataToDelete { get; set; } = string.Empty;
 
     [RelayCommand]
-    private void OpenWipe()
+    private void OpenSettings()
     {
         DataToDelete = string.Join(Environment.NewLine, DataRemoval.Folders(_historyPath).Prepend(_historyPath));
-        IsWipeOpen = true;
+        IsSettingsOpen = true;
     }
 
     [RelayCommand]
-    private void CancelWipe() => IsWipeOpen = false;
+    private void CloseSettings() => IsSettingsOpen = false;
 
     /// <summary>Makes every finding active again; collected history, recordings and notes are kept.</summary>
     [RelayCommand]
     private async Task ClearResolutionsAsync()
     {
         var removed = 0;
-        IsWipeOpen = false;
+        IsSettingsOpen = false;
         if (await TryWriteAsync(store => removed = ProblemLoader.ClearAnswers(store)))
         {
             await RefreshCommand.ExecuteAsync(null);
@@ -72,7 +72,7 @@ public sealed partial class DashboardViewModel
     [RelayCommand]
     private async Task DeleteAllDataAsync()
     {
-        IsWipeOpen = false;
+        IsSettingsOpen = false;
         try
         {
             await Task.Run(() => DataRemoval.DeleteFolders(_historyPath));

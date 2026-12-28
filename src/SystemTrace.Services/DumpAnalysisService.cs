@@ -78,6 +78,10 @@ public static class DumpAnalysisService
         return WindowsStatus(store);
     }
 
+    /// <summary>Whether WinDbg or another Windows debugger is available, installed or as SystemTrace's own copy of its engine.</summary>
+    public static bool HasDebugger(string historyPath) =>
+        OperatingSystem.IsWindows() && WindowsDebugger.Find(DebuggerFolder(historyPath)) is { Ready: not null } or { WinDbgPackageFolder: not null };
+
     /// <summary>Runs the steps: copy (asking for permission only if there's something new to copy), then analyze.</summary>
     /// <param name="copyEngine">Copy the installed WinDbg's engine if that's the only way to run the debugger.</param>
     /// <param name="useSymbolServer">Download Windows symbols from Microsoft; see <see cref="WindowsDebugger.AnalyzeAsync"/>.</param>

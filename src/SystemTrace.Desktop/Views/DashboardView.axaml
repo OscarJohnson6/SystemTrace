@@ -251,6 +251,33 @@
             </StackPanel>
           </Expander>
 
+          <!-- Crash files in short; the Problems tab has each one in full, with its call stack. -->
+          <Expander Classes="side" Header="Crash files" IsVisible="{Binding ShowCrashFiles}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="muted" Text="None in this period." IsVisible="{Binding !HasCrashDumps}" />
+              <StackPanel Spacing="4" IsVisible="{Binding DumpProgress.IsActive}">
+                <SelectableTextBlock FontSize="12" Text="{Binding DumpProgress.Step}" TextWrapping="Wrap" />
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding DumpProgress.Percent}" Height="8" MinWidth="0" />
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding DumpProgress.Remaining}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding CrashDumps}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DumpItem">
+                    <StackPanel Margin="0,0,0,8">
+                      <SelectableTextBlock Classes="mono" FontSize="12" Text="{Binding FileName}" TextWrapping="Wrap" />
+                      <SelectableTextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
+                      <SelectableTextBlock FontSize="12" Text="{Binding Debugger}" TextWrapping="Wrap" IsVisible="{Binding HasDebugger}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding DumpsPending}"
+                         IsVisible="{Binding DumpsPending, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <Button Classes="small" Content="Analyze dumps..." Command="{Binding OpenDumpDialogCommand}" IsEnabled="{Binding !IsBusy}" />
+              <Button Classes="quiet" Content="Show details and call stacks" Command="{Binding OpenCrashFilesCommand}" IsVisible="{Binding HasCrashDumps}" />
+            </StackPanel>
+          </Expander>
+
           <!-- Notes: record changes (BIOS settings, hardware) to compare stability around them. -->
           <Expander Classes="side" Header="Your notes">
             <StackPanel Spacing="8">

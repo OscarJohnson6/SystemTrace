@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="SystemTrace.Desktop.App"
              RequestedThemeVariant="Default">
-  <!-- "Default" follows the OS light/dark setting. -->
+  <!-- "Default" follows the OS light/dark setting; Settings can fix it to one. -->
 
   <!-- Colors defined once per theme; everything else refers to them by name. -->
   <Application.Resources>

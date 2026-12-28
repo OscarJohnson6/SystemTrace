@@ -85,6 +85,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         WatchExportability(SystemTab);
         SystemTab.ScanCompleted += (_, _) => _ = RefreshCommand.ExecuteAsync(null);
         SelectedTab = (int)ReadSavedTab(historyPath);
+        LoadSettings();
         DumpProgress.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ProgressTracker.IsActive)) { OnPropertyChanged(nameof(ShowBusyBar)); } };
         SelectedWindow = WindowOptions[1];
         ResetNoteForm();
@@ -228,7 +229,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
             // All of this blocks (event log, WMI, SQLite), so it runs on a background thread. After the
             // await, execution continues on the UI thread, where it is safe to update bound properties.
-            var (overview, snapshot, notes, recorded, dumpsExpanded, review) = await Task.Run(
+            var (overview, snapshot, notes, recorded, dumpsExpanded, review, hasDebugger) = await Task.Run(
                 async () =>
                 {
                     StorageNotice ??= PlatformServices.StorageRedirectionNotice(_historyPath) ?? string.Empty;
@@ -239,7 +240,8 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                     _dumpFiles = PlatformServices.ListCrashDumps() ?? [];
                     _dumpAnalyses = store.GetDumpAnalyses().ToDictionary(a => a.FileName, StringComparer.OrdinalIgnoreCase);
                     return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview), store.GetSetting(DumpsExpandedSetting) == "1",
-                        overview is null ? null : ProblemLoader.Load(store, overview, snapshot));
+                        overview is null ? null : ProblemLoader.Load(store, overview, snapshot),
+                        DumpAnalysisService.HasDebugger(_historyPath));
                 },
                 cancellationToken);
 
@@ -250,6 +252,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 _dumpsExpandedLoaded = true;
             }
 
+            ApplyCrashFilesDefault(hasDebugger);
             ShowConfiguration(snapshot);
             await Recordings.LoadSessionsAsync();
             await SystemTab.LoadScansAsync();
@@ -273,7 +276,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            Status = $"Refresh failed: {ex.Message}";
+            Status = $"Refresh failed: {ProgramFile.Describe(ex)}";
         }
         finally
         {
@@ -418,7 +421,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            Status = $"Could not save: {ex.Message}";
+            Status = $"Could not save: {ProgramFile.Describe(ex)}";
             return false;
         }
     }

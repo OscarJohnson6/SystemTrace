@@ -132,7 +132,7 @@ public sealed partial class DashboardViewModel
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            Status = $"Export failed: {ex.Message}";
+            Status = $"Export failed: {ProgramFile.Describe(ex)}";
         }
         finally
         {

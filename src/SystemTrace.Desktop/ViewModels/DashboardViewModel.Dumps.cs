@@ -43,6 +43,17 @@ public sealed partial class DashboardViewModel
     [ObservableProperty]
     public partial string? DumpsPending { get; set; }
 
+    /// <summary>Asks the Problems view to open its crash files section and scroll to it.</summary>
+    public event EventHandler? CrashFilesRequested;
+
+    [RelayCommand]
+    private void OpenCrashFiles()
+    {
+        SelectedTab = (int)AppTab.Problems;
+        DumpsExpanded = true;
+        CrashFilesRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     [RelayCommand]
     private async Task OpenDumpDialogAsync()
     {
@@ -119,7 +130,7 @@ public sealed partial class DashboardViewModel
 
         IsBusy = true;
         DumpsExpanded = true;
-        Status = "Analyzing crash dumps; progress is shown under Crash files and hardware tests.";
+        Status = "Analyzing crash dumps; progress is shown under Crash files.";
         DumpProgress.Start("Preparing...");
         var progress = new Progress<DumpAnalysisProgress>(p => DumpProgress.Report(p.Message, p.Done, p.Total));
         try
@@ -142,7 +153,7 @@ public sealed partial class DashboardViewModel
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            Status = $"Dump analysis failed: {ex.Message}";
+            Status = $"Dump analysis failed: {ProgramFile.Describe(ex)}";
         }
         finally
         {

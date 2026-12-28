@@ -187,7 +187,7 @@ public sealed class Recorder : IDisposable
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            error = ex.Message;
+            error = ProgramFile.Describe(ex);
         }
         finally
         {
@@ -208,7 +208,7 @@ public sealed class Recorder : IDisposable
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                error ??= ex.Message;
+                error ??= ProgramFile.Describe(ex);
             }
 
             Report(false, stoppedAt);
@@ -222,7 +222,7 @@ public sealed class Recorder : IDisposable
             }
             catch (Exception ex)
             {
-                error = ex.Message;
+                error = ProgramFile.Describe(ex);
                 Report(false, DateTimeOffset.Now);
                 throw;
             }

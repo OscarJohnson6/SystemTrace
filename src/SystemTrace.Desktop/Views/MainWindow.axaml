@@ -83,13 +83,14 @@
         </Button>
       </Grid>
 
-      <!-- Footer: what the app is doing, where the history lives, and managing that data. -->
+      <!-- Footer: what the app is doing, where the history lives, the version, and settings. -->
       <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,12,0,0">
         <SelectableTextBlock Classes="critical" Text="{Binding StorageNotice}" TextWrapping="Wrap" IsVisible="{Binding HasStorageNotice}" />
-        <Grid ColumnDefinitions="Auto,*,Auto">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <ProgressBar IsIndeterminate="True" Width="120" Margin="0,0,10,0" VerticalAlignment="Center" IsVisible="{Binding ShowBusyBar}" />
           <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
-          <Button Grid.Column="2" Classes="small" Content="Manage data..." Command="{Binding OpenWipeCommand}" Margin="10,0,0,0" />
+          <TextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding VersionText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+          <Button Grid.Column="3" Classes="small" Content="Settings..." Command="{Binding OpenSettingsCommand}" Margin="10,0,0,0" />
         </Grid>
       </StackPanel>
 
@@ -389,11 +390,29 @@
       </TabControl>
     </DockPanel>
 
-    <!-- Manage data dialog: clear resolutions, or delete everything. Each option says exactly what it removes. -->
-    <Border Background="#80000000" IsVisible="{Binding IsWipeOpen}">
+    <!-- Settings: how the app looks, and its data. Each data option says exactly what it removes. -->
+    <Border Background="#80000000" IsVisible="{Binding IsSettingsOpen}">
       <Border Classes="card" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel Spacing="12">
-          <TextBlock Classes="heading" Text="Manage SystemTrace data" Margin="0" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="heading" Text="Settings" Margin="0" />
+            <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding VersionText}" VerticalAlignment="Center" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock FontWeight="SemiBold" Text="Theme" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" MinWidth="170" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding ThemeIndex}"
+                      AutomationProperties.Name="Theme" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock FontWeight="SemiBold" Text="Crash files on the dashboard" />
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="Lists crash dumps in the dashboard's side list, to read with WinDbg. On by itself when WinDbg is installed." />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding ShowCrashFiles}" OnContent="" OffContent="" MinWidth="0" Margin="12,0,0,0"
+                          VerticalAlignment="Center" AutomationProperties.Name="Crash files on the dashboard" />
+          </Grid>
+          <Border Height="1" Background="{DynamicResource CardBorderBrush}" />
           <StackPanel Spacing="4">
             <TextBlock FontWeight="SemiBold" Text="Clear all resolutions and ignores" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -409,7 +428,7 @@
             <Button Content="Close and delete all data" Command="{Binding DeleteAllDataCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                     Foreground="{DynamicResource CriticalBrush}" />
           </StackPanel>
-          <Button Content="Cancel" Command="{Binding CancelWipeCommand}" HorizontalAlignment="Right" />
+          <Button Content="Done" Command="{Binding CloseSettingsCommand}" HorizontalAlignment="Right" />
         </StackPanel>
       </Border>
     </Border>

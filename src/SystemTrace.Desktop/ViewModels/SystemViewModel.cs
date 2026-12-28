@@ -225,7 +225,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            await SetScanFailureAsync($"The scan on {Format(DateTimeOffset.Now)} failed, so nothing from it was saved: {ex.Message}");
+            await SetScanFailureAsync($"The scan on {Format(DateTimeOffset.Now)} failed, so nothing from it was saved: {ProgramFile.Describe(ex)}");
         }
         finally
         {

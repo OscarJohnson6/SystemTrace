@@ -10,6 +10,8 @@ if (DumpAnalysisService.TryRunElevatedHelper(args, out var helperExitCode))
     return helperExitCode;
 }
 
+using var inPlace = ProgramFile.KeepInPlace();
+
 const string InvalidSince = "Invalid --since value. Use 90m, 24h, 7d, a date like 2026-10-01, or 'all'.";
 
 var jsonOption = new Option<bool>("--json")

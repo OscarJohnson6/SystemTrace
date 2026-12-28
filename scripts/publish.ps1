@@ -56,7 +56,7 @@ SystemTrace.exe       the desktop app (double-click it)
 systemtrace-cli.exe   the command-line tool (run "systemtrace-cli --help" in a terminal)
 
 Nothing to install: both include everything they need. Their history is kept in
-%LOCALAPPDATA%\SystemTrace, which "Manage data..." in the app can delete.
+%LOCALAPPDATA%\SystemTrace, which "Settings..." in the app can delete.
 
 These files aren't code-signed yet, so Windows may say "Windows protected your PC".
 Click "More info", then "Run anyway".

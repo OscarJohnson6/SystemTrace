@@ -15,6 +15,7 @@ internal static class Program
             return exitCode;
         }
 
+        using var inPlace = ProgramFile.KeepInPlace();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

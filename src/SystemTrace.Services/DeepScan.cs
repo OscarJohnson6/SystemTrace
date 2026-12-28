@@ -100,7 +100,7 @@ public static class DeepScan
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            return new DumpAnalysisRun(0, 0, $"The analysis failed: {ex.Message}");
+            return new DumpAnalysisRun(0, 0, $"The analysis failed: {ProgramFile.Describe(ex)}");
         }
     }
 
