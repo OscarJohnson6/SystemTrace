@@ -24,6 +24,12 @@ public sealed record EventOverview(
 
     /// <summary>The oldest event ever stored, so "nothing was installed before it" and "not known" stay different.</summary>
     public DateTimeOffset? HistoryStart { get; init; }
+
+    /// <summary>
+    /// The oldest stored event from the log Windows records crashes in. Before it, no crash means "not known": the logs
+    /// overwrite their oldest events, and each one reaches back a different time.
+    /// </summary>
+    public DateTimeOffset? CrashRecordsStart { get; init; }
 }
 
 public static class EventOverviewLoader
@@ -60,6 +66,7 @@ public static class EventOverviewLoader
             Changes = ChangeTimeline.Build(history, since, until),
             ChangesWithLead = ChangeTimeline.Build(history, since - ProblemBuilder.LeadTime, until),
             HistoryStart = history.Count == 0 ? null : history.Min(e => e.Timestamp),
+            CrashRecordsStart = history.Where(e => e.Channel == "System").Select(e => (DateTimeOffset?)e.Timestamp).Min(),
         };
     }
 }

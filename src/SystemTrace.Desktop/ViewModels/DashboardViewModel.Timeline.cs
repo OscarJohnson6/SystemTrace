@@ -15,6 +15,12 @@ public sealed partial class DashboardViewModel
     [ObservableProperty]
     public partial IReadOnlyList<TimelineColumn> TimelineColumns { get; set; } = [];
 
+    /// <summary>Drawn over the columns from before Windows' crash records begin, so an empty row there doesn't look like good news.</summary>
+    [ObservableProperty]
+    public partial string? TimelineCrashNote { get; set; }
+
+    private const string NoCrashRecords = ". Crashes this far back aren't known: Windows had already overwritten its records";
+
     [ObservableProperty]
     public partial string TimelineTitle { get; set; } = "What happened";
 
@@ -55,8 +61,11 @@ public sealed partial class DashboardViewModel
                 ? (b.Start.ToString("MMM", CultureInfo.InvariantCulture), previous?.Year == b.Start.Year ? null : b.Start.ToString("yyyy", CultureInfo.InvariantCulture))
                 : (b.Start.Day.ToString(CultureInfo.InvariantCulture), previous?.Month == b.Start.Month ? null : b.Start.ToString("MMM", CultureInfo.InvariantCulture));
             var (crashes, errors, installed) = (b.Counts.GetValueOrDefault(Crash), b.Counts.GetValueOrDefault(Error), b.Counts.GetValueOrDefault(Installed));
-            return new TimelineColumn(b.Start, b.End, label, group, crashes, errors, installed, $"{Range(b.Start, b.End)}: {CountText(crashes, errors, installed)}");
+            var unknown = overview.CrashRecordsStart is { } start && b.End <= start;
+            return new TimelineColumn(
+                b.Start, b.End, label, group, crashes, errors, installed, unknown, $"{Range(b.Start, b.End)}: {CountText(crashes, errors, installed)}{(unknown ? NoCrashRecords : string.Empty)}");
         }).ToList();
+        TimelineCrashNote = overview.CrashRecordsStart is { } recordsStart ? $"No crash records before {recordsStart.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}" : null;
         TimelineTitle = $"What happened {WindowDescription(overview)}";
         TimelineHint = granularity switch
         {
@@ -100,7 +109,7 @@ public sealed partial class DashboardViewModel
         }
 
         var column = TimelineColumns[value];
-        DayHeading = $"{Range(column.Start, column.End)}: {CountText(column.Crashes, column.Errors, column.Installed)}";
+        DayHeading = $"{Range(column.Start, column.End)}: {CountText(column.Crashes, column.Errors, column.Installed)}{(column.CrashesUnknown ? NoCrashRecords : string.Empty)}";
         Replace(DayDetails, DayRows(_overview!, column));
     }
 

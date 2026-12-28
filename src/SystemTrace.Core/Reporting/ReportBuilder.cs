@@ -6,8 +6,8 @@ namespace SystemTrace.Core.Reporting;
 
 public static class ReportBuilder
 {
-    /// <summary>2: added findings (with the user's resolutions) and user notes.</summary>
-    public const int SchemaVersion = 2;
+    /// <summary>3: shorter. Zero-valued evidence data, repeated times, routine changes and drivers shared by all dumps are condensed. 2: added findings (with the user's resolutions) and user notes.</summary>
+    public const int SchemaVersion = 3;
 
     public static IReadOnlyDictionary<string, string> Definitions { get; } = new Dictionary<string, string>
     {
@@ -15,7 +15,7 @@ public static class ReportBuilder
         ["eventSources"] = "Every log SystemTrace tried to read and the outcome. A log that could not be read is not evidence that nothing happened.",
         ["eventSources.eventCount"] = "Records read from that log for this report. Records read earlier come from the saved history and aren't counted again, so 0 means nothing new, not an empty log.",
         ["detectedAt"] = "When Windows recorded the incident, normally during the boot after the failure. The failure itself happened shortly before.",
-        ["evidence"] = "The original log records grouped into an incident, with their record IDs, so each finding can be checked in Event Viewer.",
+        ["evidence"] = "The original log records grouped into an incident, with their record IDs, so each finding can be checked in Event Viewer. Data fields whose value was 0, false or empty are left out.",
         ["grouping"] = string.Create(
             CultureInfo.InvariantCulture,
             $"Records within {EventAnalyzer.IncidentWindow.TotalMinutes:0} minutes of the same restart are grouped into one incident. Grouping shows they occurred together, not that one caused another."),
@@ -29,8 +29,9 @@ public static class ReportBuilder
         [nameof(FindingState.Active)] = "A finding the user has not marked as dealt with.",
         [nameof(FindingState.Resolved)] = "The user marked this finding as dealt with as of resolution.resolvedAt, and it has not occurred since.",
         [nameof(FindingState.Recurred)] = "The user marked this finding as dealt with, but it has occurred again since (countSinceResolved). The resolution did not stop it.",
-        ["crashDumps"] = "Crash dump files analyzed by SystemTrace. 'header' is what Windows wrote into the dump at the crash (stop code, crash time, build, loaded drivers). 'debugger' is the Windows debugger's !analyze interpretation: where the crash surfaced, which is often but not always the cause; a blamed kernel (nt) usually means a driver or faulty hardware corrupted something first.",
-        ["changes"] = "Updates, drivers, services and programs Windows logged as installed or removed. Repeats are grouped: many programs register their driver every time they start, so totalCount can be large. firstSeen covers all stored history; atLogStart means the logs don't reach back far enough to know when it really first appeared. earlierVersion is the version of the same thing logged before; null means none was logged, not that it is new. minor marks routine changes (Defender definitions, Store apps). Programs installed without Windows Installer aren't logged, but their drivers and services are.",
+        ["crashDumps"] = "Crash dump files analyzed by SystemTrace. 'header' is what Windows wrote into the dump at the crash (stop code, crash time, build, loaded drivers). header.loadedDrivers lists only the drivers that aren't in driversInEveryDump, unless that list is empty. 'debugger' is the Windows debugger's !analyze interpretation: where the crash surfaced, which is often but not always the cause; a blamed kernel (nt) usually means a driver or faulty hardware corrupted something first.",
+        ["changes"] = "Updates, drivers, services and programs Windows logged as installed or removed. Repeats are grouped: many programs register their driver every time they start, so totalCount can be large. firstSeen covers all stored history; atLogStart means the logs don't reach back far enough to know when it really first appeared. earlierVersion is the version of the same thing logged before; null means none was logged, not that it is new. countInPeriod is how often it was logged in the report window, and latestTimes the newest of those (at most 5); null means it was logged once, at firstSeen. Programs installed without Windows Installer aren't logged, but their drivers and services are.",
+        ["routineChanges"] = "Defender definitions, Store apps and similar updates: how many, and the newest 20. The rest are left out to keep the file short.",
         ["userNotes"] = "Changes and observations the user recorded, such as hardware or BIOS changes, with when they happened.",
         ["memoryModules.configuredVoltageMillivolts"] = "As reported by the firmware. Some boards report the module default (1200 mV for DDR4) even when an XMP profile applies a higher voltage.",
         ["memoryModules.smbiosSpeedMts"] = "The firmware's SMBIOS speed field. Nominally the module's maximum, but some boards report the current speed instead, so do not treat it as a rating; configuredSpeedMts is the running speed.",
@@ -91,5 +92,5 @@ public static class ReportBuilder
     }
 
     private static ReportEvidence ToEvidence(DiagnosticEvent e) =>
-        new(e.Provider, e.Channel, e.EventId, e.RecordId, e.Timestamp, e.Severity, e.Kind, e.Message, e.Data);
+        new(e.Provider, e.Channel, e.EventId, e.RecordId, e.Timestamp, e.Severity, e.Kind, e.Message, ReportChanges.WithValue(e.Data));
 }

@@ -29,6 +29,11 @@ public static class ReportExporter
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    private static readonly JsonSerializerOptions WithoutNulls = new(Options) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    /// <summary>For files with hundreds of rows, where most rows lack most fields. The file's definitions must say so.</summary>
+    internal static string SerializeWithoutNulls<T>(T value) => JsonSerializer.Serialize(value, WithoutNulls);
+
     public static string DefaultFileName(DateTimeOffset at) =>
         string.Create(CultureInfo.InvariantCulture, $"systemtrace-report-{at:yyyyMMdd-HHmmss}.json");
 
@@ -61,12 +66,15 @@ public static class ReportExporter
             .Select(c => c.DumpPath?.Split('\\', '/')[^1])
             .OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (drivers, dumps) = ReportChanges.ShareDrivers(store.GetDumpAnalyses()
+            .Where(a => dumpNames.Contains(a.FileName) || ((since is null || a.Modified >= since) && (until is null || a.Modified <= until)))
+            .ToList());
         report = report with
         {
-            Changes = overview.Changes,
-            CrashDumps = store.GetDumpAnalyses()
-                .Where(a => dumpNames.Contains(a.FileName) || ((since is null || a.Modified >= since) && (until is null || a.Modified <= until)))
-                .ToList(),
+            Changes = ReportChanges.Notable(overview.Changes),
+            RoutineChanges = ReportChanges.Routine(overview.Changes),
+            DriversInEveryDump = drivers,
+            CrashDumps = dumps,
         };
 
         var file = await ExportFile.WriteAsync(report, path, store, redact, cancellationToken);

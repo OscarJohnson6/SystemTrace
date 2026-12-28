@@ -12,15 +12,17 @@ internal static class ExportFile
 {
     /// <param name="store">The history the document came from; it remembers names this PC had earlier.</param>
     /// <param name="redact">Hide personal details; see <see cref="ReportRedactor"/>.</param>
+    /// <param name="omitNulls">Leave out fields without a value; the document's definitions must say what a missing field means.</param>
     public static async Task<(string Path, long Bytes)> WriteAsync<T>(
-        T document, string path, HistoryStore store, bool redact, CancellationToken cancellationToken)
+        T document, string path, HistoryStore store, bool redact, CancellationToken cancellationToken, bool omitNulls = false)
     {
-        var json = ReportExporter.Serialize(document);
+        var json = omitNulls ? ReportExporter.SerializeWithoutNulls(document) : ReportExporter.Serialize(document);
         if (redact)
         {
             json = ReportRedactor.Redact(json, IdentifyingNames(store));
         }
 
+        json = JsonLayout.Format(json);
         var fullPath = Path.GetFullPath(path);
         await File.WriteAllTextAsync(fullPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
         return (fullPath, new FileInfo(fullPath).Length);

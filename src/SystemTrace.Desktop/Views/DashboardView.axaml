@@ -41,7 +41,7 @@
           <Border Classes="card">
             <StackPanel Spacing="8">
               <TextBlock Classes="heading" Text="{Binding TimelineTitle}" Margin="0" />
-              <controls:TimelineChart Height="270" AutomationProperties.Name="Timeline"
+              <controls:TimelineChart CrashNote="{Binding TimelineCrashNote}" Height="270" AutomationProperties.Name="Timeline"
                                       Columns="{Binding TimelineColumns}" SelectedIndex="{Binding SelectedColumn}"
                                       CrashBrush="{DynamicResource CrashMarkBrush}" ErrorBrush="{DynamicResource ErrorBarBrush}"
                                       InstalledBrush="{DynamicResource InstalledBrush}" TextBrush="{DynamicResource MutedBrush}" />

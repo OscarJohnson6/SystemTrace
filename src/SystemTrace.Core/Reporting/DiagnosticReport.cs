@@ -28,8 +28,13 @@ public sealed record DiagnosticReport(
     /// <summary>What each crash dump in the window says (its header) and what the Windows debugger made of it, when analyzed.</summary>
     public IReadOnlyList<DumpAnalysis> CrashDumps { get; init; } = [];
 
-    /// <summary>Updates, drivers, services and programs installed or removed in the window, grouped.</summary>
-    public IReadOnlyList<Analysis.ChangeGroup> Changes { get; init; } = [];
+    /// <summary>The drivers loaded in every one of <see cref="CrashDumps"/>, so each dump lists only its others.</summary>
+    public IReadOnlyList<string> DriversInEveryDump { get; init; } = [];
+
+    /// <summary>Updates, drivers, services and programs installed or removed in the window, grouped; without the routine ones.</summary>
+    public IReadOnlyList<ReportChange> Changes { get; init; } = [];
+
+    public ReportRoutineChanges? RoutineChanges { get; init; }
 }
 
 public sealed record ReportTool(string Name, string Version);

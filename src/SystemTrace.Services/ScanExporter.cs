@@ -10,7 +10,7 @@ namespace SystemTrace.Services;
 /// </summary>
 public static class ScanExporter
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     /// <param name="redact">Hide personal details, such as the user name in C:\Users\name\....; see <see cref="ReportRedactor"/>.</param>
     /// <returns>The full path of the file written.</returns>
@@ -29,19 +29,19 @@ public static class ScanExporter
             scan.Snapshot,
             scan.Previous,
             scan.Differences);
-        return (await ExportFile.WriteAsync(export, path, store, redact, cancellationToken)).Path;
+        return (await ExportFile.WriteAsync(export, path, store, redact, cancellationToken, omitNulls: true)).Path;
     }
 
     private static readonly IReadOnlyDictionary<string, string> Definitions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["hardware"] = "From the configuration saved last before the scan, or the first one after it; null if none was ever saved.",
-        ["snapshot.items"] = "Everything found by the scan. A field that is null couldn't be read or doesn't apply; it doesn't mean zero or none.",
+        ["hardware"] = "From the configuration saved last before the scan, or the first one after it; left out if none was ever saved.",
+        ["snapshot.items"] = "Everything found by the scan. A field that is left out couldn't be read or doesn't apply; it doesn't mean zero or none.",
         ["snapshot.items.version"] = "The file's or product's version. For graphics drivers this is Windows' number, not the maker's marketing version.",
         ["snapshot.items.date"] = "Install date of a program or file date of a driver, as Windows reports it.",
         ["snapshot.items.setting"] = "How a driver, service or startup entry is set to start. Disabled means it's installed but can't start.",
         ["snapshot.items.state"] = "Whether it was running at that moment. Stopped is normal: Windows ships drivers for hardware this PC doesn't have.",
         ["snapshot.problems"] = "Parts of the scan that failed.",
-        ["previous"] = "The scan this one is compared with; null for the first scan, which has nothing to compare.",
+        ["previous"] = "The scan this one is compared with; left out for the first scan, which has nothing to compare.",
         ["differences"] = "What was added, removed or changed (version or setting) since the previous scan. State isn't compared. A change shortly before a crash is a lead, not proof.",
     };
 }

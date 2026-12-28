@@ -9,8 +9,9 @@ namespace SystemTrace.Desktop.Controls;
 /// <summary>One column of the <see cref="TimelineChart"/>: a day, or a week or month for longer periods.</summary>
 /// <param name="Label">The number under the column, e.g. the day of the month.</param>
 /// <param name="GroupLabel">Shown below it where a new month or year begins; null elsewhere.</param>
+/// <param name="CrashesUnknown">It ends before the crash records begin, so no crashes means "not known", not "none".</param>
 public sealed record TimelineColumn(
-    DateTimeOffset Start, DateTimeOffset End, string Label, string? GroupLabel, int Crashes, int Errors, int Installed, string Tooltip);
+    DateTimeOffset Start, DateTimeOffset End, string Label, string? GroupLabel, int Crashes, int Errors, int Installed, bool CrashesUnknown, string Tooltip);
 
 /// <summary>
 /// Crashes, errors and installs over time in three rows sharing one time axis, so what happened close together lines up.
@@ -35,11 +36,14 @@ public sealed class TimelineChart : Control
     public static readonly StyledProperty<IBrush?> InstalledBrushProperty = AvaloniaProperty.Register<TimelineChart, IBrush?>(nameof(InstalledBrush));
     public static readonly StyledProperty<IBrush?> TextBrushProperty = AvaloniaProperty.Register<TimelineChart, IBrush?>(nameof(TextBrush));
 
+    /// <summary>Written in the crash row over the columns marked <see cref="TimelineColumn.CrashesUnknown"/>.</summary>
+    public static readonly StyledProperty<string?> CrashNoteProperty = AvaloniaProperty.Register<TimelineChart, string?>(nameof(CrashNote));
+
     private int _hovered = -1;
 
     static TimelineChart()
     {
-        AffectsRender<TimelineChart>(ColumnsProperty, SelectedIndexProperty, CrashBrushProperty, ErrorBrushProperty, InstalledBrushProperty, TextBrushProperty);
+        AffectsRender<TimelineChart>(ColumnsProperty, SelectedIndexProperty, CrashBrushProperty, ErrorBrushProperty, InstalledBrushProperty, TextBrushProperty, CrashNoteProperty);
         FocusableProperty.OverrideDefaultValue<TimelineChart>(true);
     }
 
@@ -53,6 +57,12 @@ public sealed class TimelineChart : Control
     {
         get => GetValue(SelectedIndexProperty);
         set => SetValue(SelectedIndexProperty, value);
+    }
+
+    public string? CrashNote
+    {
+        get => GetValue(CrashNoteProperty);
+        set => SetValue(CrashNoteProperty, value);
     }
 
     public IBrush? CrashBrush
@@ -176,9 +186,33 @@ public sealed class TimelineChart : Control
             }
         }
 
+        DrawCrashNote(context, columns.TakeWhile(c => c.CrashesUnknown).Count() * step);
+
         if (IsFocused && SelectedIndex < 0)
         {
             context.DrawRectangle(null, new Pen(TextBrush, 1) { DashStyle = DashStyle.Dot }, new Rect(Bounds.Size).Deflate(0.5));
+        }
+    }
+
+    // A dashed line up to where the records begin, with the reason above it when there's room; the tooltip always has it.
+    private void DrawCrashNote(DrawingContext context, double width)
+    {
+        if (width <= 0)
+        {
+            return;
+        }
+
+        var y = Math.Round(CrashRow / 2) + 0.5;
+        var end = LabelWidth + width;
+        using (context.PushOpacity(0.7))
+        {
+            context.DrawLine(new Pen(TextBrush, 1) { DashStyle = DashStyle.Dash }, new Point(LabelWidth + 4, y), new Point(end - 1, y));
+            context.DrawLine(new Pen(TextBrush, 1), new Point(end - 0.5, y - 6), new Point(end - 0.5, y + 6));
+        }
+
+        if (CrashNote is { } note && Text(note, 11).Width + 12 <= width)
+        {
+            Draw(context, note, LabelWidth + 6, y - 16, 11);
         }
     }
 
