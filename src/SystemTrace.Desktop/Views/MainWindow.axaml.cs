@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using SystemTrace.Desktop.ViewModels;
+using SystemTrace.Services;
 
 namespace SystemTrace.Desktop.Views;
 
@@ -19,6 +21,17 @@ public sealed partial class MainWindow : Window
         if (DataContext is DashboardViewModel dashboard)
         {
             dashboard.ChooseSavePath = name => ChooseSavePathAsync("Save SystemTrace export", name);
+        }
+    }
+
+    // Windows highlights the taskbar button red when a window opens while the user is busy elsewhere. Posted, so it runs
+    // after the window asked for the focus, which is what starts the highlight.
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        if (TryGetPlatformHandle() is { } handle)
+        {
+            Dispatcher.UIThread.Post(() => PlatformServices.StopTaskbarFlash(handle.Handle), DispatcherPriority.Background);
         }
     }
 

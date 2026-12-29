@@ -69,6 +69,7 @@ public sealed partial class DashboardViewModel
             ThemeIndex = Enum.TryParse<AppTheme>(store.GetSetting(ThemeSetting), out var theme) ? (int)theme : 0;
             _crashFilesChoice = store.GetSetting(CrashFilesSetting) switch { "1" => true, "0" => false, _ => null };
             ShowCrashFiles = _crashFilesChoice ?? false;
+            AutoRefresh = CanAutoRefresh && store.GetSetting(AutoRefreshSetting) == "1";
         }
 #pragma warning disable CA1031 // Settings that can't be read mean the defaults; the first refresh reports the problem.
         catch (Exception)

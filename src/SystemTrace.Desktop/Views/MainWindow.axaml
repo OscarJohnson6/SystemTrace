@@ -140,10 +140,24 @@
               <ListBox ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" Background="Transparent">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:SessionItem">
-                    <StackPanel Margin="0,2">
-                      <TextBlock Text="{Binding Title}" />
-                      <TextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
-                    </StackPanel>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" />
+                        <TextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" TextWrapping="Wrap" />
+                        <StackPanel IsVisible="{Binding IsConfirmingDelete}" Spacing="4" Margin="0,6,0,0">
+                          <TextBlock FontSize="12" Text="Delete this recording for good?" TextWrapping="Wrap" />
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Classes="small" Content="Delete" Foreground="{DynamicResource CriticalBrush}" CommandParameter="{Binding}"
+                                    Command="{Binding $parent[ListBox].((vm:RecordingsViewModel)DataContext).DeleteSessionCommand}" />
+                            <Button Classes="small" Content="Keep" CommandParameter="{Binding}"
+                                    Command="{Binding $parent[ListBox].((vm:RecordingsViewModel)DataContext).KeepSessionCommand}" />
+                          </StackPanel>
+                        </StackPanel>
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="rowDelete" Content="✕" IsVisible="{Binding OffersDelete}" CommandParameter="{Binding}"
+                              Command="{Binding $parent[ListBox].((vm:RecordingsViewModel)DataContext).AskDeleteCommand}"
+                              ToolTip.Tip="Delete this recording" AutomationProperties.Name="Delete this recording" />
+                    </Grid>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
@@ -411,6 +425,15 @@
             </StackPanel>
             <ToggleSwitch Grid.Column="1" IsChecked="{Binding ShowCrashFiles}" OnContent="" OffContent="" MinWidth="0" Margin="12,0,0,0"
                           VerticalAlignment="Center" AutomationProperties.Name="Crash files on the dashboard" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding CanAutoRefresh}">
+            <StackPanel>
+              <TextBlock FontWeight="SemiBold" Text="Auto refresh" />
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="Updates the lists within seconds when Windows logs something new, at most every 10 seconds. Costs almost nothing while nothing happens." />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoRefresh}" OnContent="" OffContent="" MinWidth="0" Margin="12,0,0,0"
+                          VerticalAlignment="Center" AutomationProperties.Name="Auto refresh" />
           </Grid>
           <Border Height="1" Background="{DynamicResource CardBorderBrush}" />
           <StackPanel Spacing="4">

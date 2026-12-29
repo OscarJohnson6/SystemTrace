@@ -31,6 +31,13 @@ public sealed record EventOverview(
 
 public static class EventOverviewLoader
 {
+    /// <summary>Only copies new events into the history. Much cheaper than loading, and often there is nothing new.</summary>
+    /// <returns>How many were added.</returns>
+    public static async Task<int> SyncAsync(HistoryStore store, CancellationToken cancellationToken = default) =>
+        PlatformServices.CreateEventLogProvider() is { } provider
+            ? (await HistorySync.SyncAsync(store, provider, cancellationToken)).Added
+            : 0;
+
     /// <summary>
     /// Syncs new events into the history, then analyzes the history for the window. The CLI and
     /// the GUI both go through here, so they always show the same findings.

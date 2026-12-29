@@ -4,6 +4,7 @@ using SystemTrace.Linux;
 using SystemTrace.Windows;
 using SystemTrace.Windows.Configuration;
 using SystemTrace.Windows.Events;
+using SystemTrace.Windows.Interop;
 using SystemTrace.Windows.Metrics;
 
 namespace SystemTrace.Services;
@@ -59,6 +60,22 @@ public static class PlatformServices
     /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>
         OperatingSystem.IsWindows() ? new WindowsEventLogProvider() : null;
+
+    public static bool CanWatchEvents => OperatingSystem.IsWindows();
+
+    /// <summary>Calls back, on a background thread, when the system logs an event SystemTrace collects, until disposed.</summary>
+    /// <returns>Null where <see cref="CanWatchEvents"/> is false.</returns>
+    public static IDisposable? WatchEvents(Action onEvent) =>
+        OperatingSystem.IsWindows() ? new WindowsEventLogWatcher(onEvent) : null;
+
+    /// <summary>Clears the attention highlight a window can get in the taskbar just for opening.</summary>
+    public static void StopTaskbarFlash(nint window)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            TaskbarButton.StopFlashing(window);
+        }
+    }
 
     /// <returns>Kernel crash dump files on disk; null where they can't be listed (or on Linux, for now).</returns>
     public static IReadOnlyList<DumpFile>? ListCrashDumps() =>

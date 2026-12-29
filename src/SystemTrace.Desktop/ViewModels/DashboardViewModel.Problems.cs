@@ -122,6 +122,7 @@ public sealed partial class DashboardViewModel
             return;
         }
 
+        _loadVersion++;
         var snapshot = _snapshot;
         try
         {

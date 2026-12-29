@@ -66,6 +66,19 @@
       <Setter Property="FontSize" Value="12" />
     </Style>
 
+    <!-- The X on a list row: only on the row under the mouse, the selected one, or when reached with the keyboard. -->
+    <Style Selector="Button.rowDelete">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource CriticalBrush}" />
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Button.rowDelete, ListBoxItem:selected Button.rowDelete, Button.rowDelete:focus">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
     <!-- "First, last seen" dates that open the full list: looks like text, underlined to show it can be clicked. -->
     <Style Selector="Button.dates">
       <Setter Property="Background" Value="Transparent" />

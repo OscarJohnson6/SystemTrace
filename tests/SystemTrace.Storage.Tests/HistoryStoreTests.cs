@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Data.Sqlite;
 using SystemTrace.Core.Models;
 
 namespace SystemTrace.Storage.Tests;
@@ -126,14 +127,63 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
-    public void PruningDeletesOnlyOlderSamples()
+    public void DeletingARecordingLeavesTheOthersAlone()
     {
+        var usage = new ProcessUsage("game", 1, 50, 1024, null);
         using var store = HistoryStore.Open(DatabasePath);
-        var session = store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
-        store.SaveSamples(session, [Sample(Time.AddHours(-30), cpu: 1), Sample(Time, cpu: 2)]);
+        var old = store.StartRecordingSession(Time.AddDays(-400), TimeSpan.FromSeconds(1));
+        store.SaveSamples(old, [Sample(Time.AddDays(-400), cpu: 1)]);
+        store.SaveProcessSamples(old, [new ProcessSample(Time.AddDays(-400), [usage])]);
+        var kept = store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+        store.SaveSamples(kept, [Sample(Time, cpu: 2)]);
+        store.SaveProcessSamples(kept, [new ProcessSample(Time, [usage])]);
 
-        Assert.Equal(1, store.PruneSamples(Time.AddHours(-24)));
-        Assert.Equal(1, store.CountSamples());
+        Assert.True(store.DeleteRecording(old));
+        Assert.False(store.DeleteRecording(old));
+
+        Assert.Equal(kept, Assert.Single(store.GetRecordingSessions()).Id);
+        Assert.Equal(Time, Assert.Single(store.GetSamples(DateTimeOffset.MinValue, DateTimeOffset.MaxValue)).Timestamp);
+        Assert.Single(store.GetProcessSamples(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+    }
+
+    [Fact]
+    public void AHistoryFromBeforeSharedTextsKeepsEveryEventAndSample()
+    {
+        DiagnosticEvent Event(long record, string? message, string value) =>
+            new("p", "System", 17, Time.AddSeconds(record), EventSeverity.Warning, EventKind.HardwareError)
+            {
+                RecordId = record, Message = message, Data = new Dictionary<string, string> { ["a"] = value },
+            };
+
+        DiagnosticEvent[] events = [Event(1, "same", "x"), Event(2, "same", "x"), Event(3, null, "y")];
+        using (var store = HistoryStore.Open(DatabasePath))
+        {
+            store.ImportEvents(events);
+            store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+        }
+
+        // Back to how version 8 stored them.
+        using (var raw = new SqliteConnection($"Data Source={DatabasePath};Pooling=False"))
+        {
+            raw.Open();
+            using var command = raw.CreateCommand();
+            command.CommandText = """
+                ALTER TABLE events ADD COLUMN message TEXT;
+                ALTER TABLE events ADD COLUMN data_json TEXT NOT NULL DEFAULT '';
+                UPDATE events SET message = (SELECT text FROM event_texts WHERE id = message_id), data_json = (SELECT text FROM event_texts WHERE id = data_id);
+                ALTER TABLE events DROP COLUMN message_id;
+                ALTER TABLE events DROP COLUMN data_id;
+                DROP TABLE event_texts;
+                INSERT INTO samples VALUES (1, 638000000000000000, 0, '{"cpu.total.utilization_percent":18.784685212373734}');
+                PRAGMA user_version = 8;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        using var upgraded = HistoryStore.Open(DatabasePath);
+        Assert.Equal(events.Select(e => (e.RecordId, e.Message, e.Data["a"])), upgraded.GetEvents().Select(e => (e.RecordId, e.Message, e.Data["a"])));
+        Assert.Equal(0, upgraded.ImportEvents(events));
+        Assert.Equal(18.784685212373734, Assert.Single(upgraded.GetSamples(DateTimeOffset.MinValue, DateTimeOffset.MaxValue)).Values[MetricNames.CpuTotal]);
     }
 
     [Fact]
@@ -230,7 +280,7 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
-    public void ProcessSamplesRoundTripAndArePrunedWithTheOtherSamples()
+    public void ProcessSamplesRoundTrip()
     {
         var usage = new ProcessUsage("llama-server", 2, 4.5, 800L * 1024 * 1024, 12_000) { GpuPercent = 95, GpuDedicatedBytes = 7L * 1024 * 1024 * 1024 };
 
@@ -241,9 +291,6 @@ public sealed class HistoryStoreTests : IDisposable
         var loaded = store.GetProcessSamples(Time, Time.AddHours(31));
         Assert.Equal(2, loaded.Count);
         Assert.Equal(usage, loaded[0].Processes[0]);
-
-        store.PruneSamples(Time.AddHours(1));
-        Assert.Single(store.GetProcessSamples(Time, Time.AddHours(31)));
     }
 
     [Fact]

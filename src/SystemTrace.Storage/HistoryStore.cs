@@ -147,7 +147,24 @@ public sealed class HistoryStore : IDisposable
             to_utc_ticks INTEGER NOT NULL
         );
         """,
+
+        // 9: each message and data text once. A repeating error stores the same ones thousands of times.
+        """
+        CREATE TABLE event_texts (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        INSERT OR IGNORE INTO event_texts (text) SELECT message FROM events WHERE message IS NOT NULL;
+        INSERT OR IGNORE INTO event_texts (text) SELECT data_json FROM events;
+        ALTER TABLE events ADD COLUMN message_id INTEGER REFERENCES event_texts (id);
+        ALTER TABLE events ADD COLUMN data_id INTEGER REFERENCES event_texts (id);
+        UPDATE events SET
+            message_id = (SELECT id FROM event_texts WHERE text = events.message),
+            data_id = (SELECT id FROM event_texts WHERE text = events.data_json);
+        ALTER TABLE events DROP COLUMN message;
+        ALTER TABLE events DROP COLUMN data_json;
+        """,
     ];
+
+    /// <summary>The migration after which the file can shrink.</summary>
+    private const int SharedTextsVersion = 9;
 
     private static readonly string[] EventParameterNames =
     [
@@ -233,14 +250,14 @@ public sealed class HistoryStore : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             INSERT INTO events (provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
-                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, imported_utc_ticks, test_json, change_json)
+                subject, detail, file_path, bug_check_json, power_button_pressed, message_id, data_id, imported_utc_ticks, test_json, change_json)
             VALUES ($provider, $channel, $eventId, $recordId, $ticks, $offset, $severity, $kind,
                 $subject, $detail, $filePath, $bugCheck, $powerButton, $message, $data, $imported, $test, $change)
             ON CONFLICT (channel, record_id, timestamp_utc_ticks) DO UPDATE SET
                 severity = excluded.severity, kind = excluded.kind, subject = excluded.subject, detail = excluded.detail,
                 file_path = excluded.file_path, bug_check_json = excluded.bug_check_json,
-                power_button_pressed = excluded.power_button_pressed, message = excluded.message,
-                data_json = excluded.data_json, test_json = excluded.test_json, change_json = excluded.change_json
+                power_button_pressed = excluded.power_button_pressed, message_id = excluded.message_id,
+                data_id = excluded.data_id, test_json = excluded.test_json, change_json = excluded.change_json
             """;
 
         // Created once and rebound per row. No explicit type, so each value binds as what it is (integer or text).
@@ -251,6 +268,25 @@ public sealed class HistoryStore : IDisposable
             command.Parameters.Add(parameter);
             return parameter;
         });
+
+        using var addText = _connection.CreateCommand();
+        addText.CommandText = "INSERT OR IGNORE INTO event_texts (text) VALUES ($text)";
+        var newText = addText.Parameters.Add("$text", SqliteType.Text);
+        using var findText = _connection.CreateCommand();
+        findText.CommandText = "SELECT id FROM event_texts WHERE text = $text";
+        var knownText = findText.Parameters.Add("$text", SqliteType.Text);
+        var textIds = new Dictionary<string, long>(StringComparer.Ordinal);
+        long TextId(string text)
+        {
+            if (!textIds.TryGetValue(text, out var id))
+            {
+                newText.Value = knownText.Value = text;
+                addText.ExecuteNonQuery();
+                textIds[text] = id = (long)findText.ExecuteScalar()!;
+            }
+
+            return id;
+        }
 
         var imported = DateTimeOffset.UtcNow.UtcTicks;
         foreach (var e in events)
@@ -268,8 +304,8 @@ public sealed class HistoryStore : IDisposable
             parameters["$filePath"].Value = (object?)e.FilePath ?? DBNull.Value;
             parameters["$bugCheck"].Value = e.BugCheck is null ? DBNull.Value : JsonSerializer.Serialize(e.BugCheck, JsonOptions);
             parameters["$powerButton"].Value = e.PowerButtonPressed ? 1 : 0;
-            parameters["$message"].Value = (object?)e.Message ?? DBNull.Value;
-            parameters["$data"].Value = JsonSerializer.Serialize(e.Data, JsonOptions);
+            parameters["$message"].Value = e.Message is null ? DBNull.Value : TextId(e.Message);
+            parameters["$data"].Value = TextId(JsonSerializer.Serialize(e.Data, JsonOptions));
             parameters["$imported"].Value = imported;
             parameters["$test"].Value = e.Test is null ? DBNull.Value : JsonSerializer.Serialize(e.Test, JsonOptions);
             parameters["$change"].Value = e.Change is null ? DBNull.Value : JsonSerializer.Serialize(e.Change, JsonOptions);
@@ -286,10 +322,26 @@ public sealed class HistoryStore : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
-                subject, detail, file_path, bug_check_json, power_button_pressed, message, data_json, test_json, change_json
+                subject, detail, file_path, bug_check_json, power_button_pressed, message_id, data_id, test_json, change_json
             FROM events WHERE timestamp_utc_ticks >= $since ORDER BY timestamp_utc_ticks
             """;
         command.Parameters.AddWithValue("$since", since?.UtcTicks ?? 0);
+
+        // Thousands of events share a few texts, so each is read and parsed once and shared by its events.
+        var texts = new Dictionary<long, string>();
+        using (var textCommand = _connection.CreateCommand())
+        {
+            textCommand.CommandText = "SELECT id, text FROM event_texts";
+            using var textReader = textCommand.ExecuteReader();
+            while (textReader.Read())
+            {
+                texts[textReader.GetInt64(0)] = textReader.GetString(1);
+            }
+        }
+
+        var parsed = new Dictionary<long, Dictionary<string, string>>();
+        Dictionary<string, string> Data(long id) =>
+            parsed.TryGetValue(id, out var data) ? data : parsed[id] = JsonSerializer.Deserialize<Dictionary<string, string>>(texts[id], JsonOptions) ?? [];
 
         var events = new List<DiagnosticEvent>();
         using var reader = command.ExecuteReader();
@@ -309,8 +361,8 @@ public sealed class HistoryStore : IDisposable
                 FilePath = NullableString(reader, 10),
                 BugCheck = NullableString(reader, 11) is { } bugCheck ? JsonSerializer.Deserialize<BugCheck>(bugCheck, JsonOptions) : null,
                 PowerButtonPressed = reader.GetInt32(12) != 0,
-                Message = NullableString(reader, 13),
-                Data = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(14), JsonOptions) ?? [],
+                Message = reader.IsDBNull(13) ? null : texts[reader.GetInt64(13)],
+                Data = Data(reader.GetInt64(14)),
                 Test = NullableString(reader, 15) is { } test ? JsonSerializer.Deserialize<HardwareTestResult>(test, JsonOptions) : null,
                 Change = NullableString(reader, 16) is { } change ? JsonSerializer.Deserialize<SystemChange>(change, JsonOptions) : null,
             });
@@ -713,13 +765,13 @@ public sealed class HistoryStore : IDisposable
             var session = insert.Parameters.Add("$session", SqliteType.Integer);
             var ticks = insert.Parameters.Add("$ticks", SqliteType.Integer);
             var offset = insert.Parameters.Add("$offset", SqliteType.Integer);
-            var values = insert.Parameters.Add("$values", SqliteType.Text);
+            var values = insert.Parameters.Add("$values", SqliteType.Blob);
             session.Value = sessionId;
             foreach (var sample in samples)
             {
                 ticks.Value = sample.Timestamp.UtcTicks;
                 offset.Value = (int)sample.Timestamp.Offset.TotalMinutes;
-                values.Value = JsonSerializer.Serialize(sample.Values, JsonOptions);
+                values.Value = PackedJson.Pack(sample.Values);
                 insert.ExecuteNonQuery();
             }
         }
@@ -781,20 +833,25 @@ public sealed class HistoryStore : IDisposable
         {
             samples.Add(new MetricSample(
                 ReadTime(reader, 0, 1),
-                JsonSerializer.Deserialize<Dictionary<string, double>>(reader.GetString(2), JsonOptions) ?? []));
+                PackedJson.Read<Dictionary<string, double>>(reader, 2) ?? []));
         }
 
         return samples;
     }
 
-    /// <summary>Deletes samples older than the cutoff, keeping the history's size bounded.</summary>
-    /// <returns>How many samples were deleted.</returns>
-    public int PruneSamples(DateTimeOffset olderThan)
+    /// <summary>Deletes a recording with everything sampled during it. Its space is reused by later recordings.</summary>
+    /// <returns>True if it existed.</returns>
+    public bool DeleteRecording(long sessionId)
     {
+        using var transaction = _connection.BeginTransaction();
         using var command = _connection.CreateCommand();
-        command.CommandText = "DELETE FROM samples WHERE utc_ticks < $cutoff; DELETE FROM process_samples WHERE utc_ticks < $cutoff";
-        command.Parameters.AddWithValue("$cutoff", olderThan.UtcTicks);
-        return command.ExecuteNonQuery();
+        command.CommandText = "DELETE FROM samples WHERE session_id = $session; DELETE FROM process_samples WHERE session_id = $session";
+        command.Parameters.AddWithValue("$session", sessionId);
+        command.ExecuteNonQuery();
+        command.CommandText = "DELETE FROM recording_sessions WHERE id = $session";
+        var existed = command.ExecuteNonQuery() > 0;
+        transaction.Commit();
+        return existed;
     }
 
     public long CountSamples() => Scalar("SELECT COUNT(*) FROM samples");
@@ -812,13 +869,13 @@ public sealed class HistoryStore : IDisposable
         var session = command.Parameters.Add("$session", SqliteType.Integer);
         var ticks = command.Parameters.Add("$ticks", SqliteType.Integer);
         var offset = command.Parameters.Add("$offset", SqliteType.Integer);
-        var json = command.Parameters.Add("$json", SqliteType.Text);
+        var json = command.Parameters.Add("$json", SqliteType.Blob);
         foreach (var sample in samples)
         {
             session.Value = sessionId;
             ticks.Value = sample.Timestamp.UtcTicks;
             offset.Value = (int)sample.Timestamp.Offset.TotalMinutes;
-            json.Value = JsonSerializer.Serialize(sample.Processes, JsonOptions);
+            json.Value = PackedJson.Pack(sample.Processes);
             command.ExecuteNonQuery();
         }
 
@@ -836,7 +893,7 @@ public sealed class HistoryStore : IDisposable
         var result = new List<ProcessSample>();
         while (reader.Read())
         {
-            var processes = JsonSerializer.Deserialize<List<ProcessUsage>>(reader.GetString(2), JsonOptions) ?? [];
+            var processes = PackedJson.Read<List<ProcessUsage>>(reader, 2) ?? [];
             result.Add(new ProcessSample(ReadTime(reader, 0, 1), processes));
         }
 
@@ -863,6 +920,7 @@ public sealed class HistoryStore : IDisposable
                 $"{DatabasePath} was created by a newer SystemTrace (schema {version}); this version understands up to {Migrations.Length}.");
         }
 
+        var shrinks = version is > 0 and < SharedTextsVersion;
         while (version < Migrations.Length)
         {
             // BeginTransaction takes the write lock, waiting for anyone else who has it. Read the version again once
@@ -878,6 +936,18 @@ public sealed class HistoryStore : IDisposable
             }
 
             transaction.Commit();
+        }
+
+        if (shrinks)
+        {
+            try
+            {
+                Execute("VACUUM;"); // The repeated texts are gone, but only this gives their space back to the disk.
+            }
+            catch (SqliteException)
+            {
+                // In use by another connection, or no room for the copy it makes. The history works the same, just larger.
+            }
         }
     }
 

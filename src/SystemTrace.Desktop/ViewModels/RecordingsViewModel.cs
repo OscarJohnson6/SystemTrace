@@ -11,7 +11,24 @@ using SystemTrace.Storage;
 
 namespace SystemTrace.Desktop.ViewModels;
 
-public sealed record SessionItem(long Id, string Title, string Detail, RecordingSession Session);
+/// <param name="canDelete">False for the recording that's still running.</param>
+public sealed partial class SessionItem(string title, string detail, RecordingSession session, bool canDelete) : ObservableObject
+{
+    public long Id => Session.Id;
+
+    public string Title { get; } = title;
+
+    public string Detail { get; } = detail;
+
+    public RecordingSession Session { get; } = session;
+
+    /// <summary>The X was clicked: the row asks before deleting, since a recording can't be collected again.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersDelete))]
+    public partial bool IsConfirmingDelete { get; set; }
+
+    public bool OffersDelete => canDelete && !IsConfirmingDelete;
+}
 
 /// <param name="Values">Already downsampled to at most a few hundred points.</param>
 /// <param name="Maximum">The chart's top value: 100 for percentages, a bit above the peak otherwise.</param>
@@ -42,8 +59,8 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
                 new Progress<RecorderStatus>(ShowRecorderStatus),
                 createProcessSource: PlatformServices.CreateProcessSource);
             CanRecord = true;
-            RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second and keeps the last "
-                + $"{Recorder.Retention.TotalHours:0} hours, so the minutes before a crash or freeze can be examined afterwards.";
+            RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second, so the minutes "
+                + "before a crash or freeze can be examined afterwards. Recordings are kept until you delete them.";
         }
         else
         {
@@ -54,6 +71,9 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
     // ---- Live recording ----
 
     private readonly Recorder? _recorder;
+
+    // Which session in the list is the one being recorded.
+    private DateTimeOffset? _runningSince;
 
     [ObservableProperty]
     public partial bool CanRecord { get; set; }
@@ -96,6 +116,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         }
 
         IsRecording = status.IsRecording;
+        _runningSince = status.IsRecording ? status.StartedAt : null;
         if (status.StartedAt is not { } started)
         {
             return;
@@ -116,8 +137,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             var stopped = status.StoppedAt ?? DateTimeOffset.Now;
             RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
                 + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
-                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {DisplayPath.Shorten(status.DatabasePath)}."
-                + $" Samples are kept for {Recorder.Retention.TotalHours:0} hours.";
+                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {DisplayPath.Shorten(status.DatabasePath)}.";
         }
     }
 
@@ -236,16 +256,59 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             var length = (session.StoppedAt ?? session.StartedAt + (session.Interval * session.SampleCount)) - session.StartedAt;
             var end = session.StoppedAt is null ? "ended without stopping" : "stopped normally";
             Sessions.Add(new SessionItem(
-                session.Id,
                 $"#{session.Id}  {Format(session.StartedAt)}",
                 string.Create(CultureInfo.InvariantCulture, $"{Duration(length)}, {session.SampleCount} samples, {end}"),
-                session));
+                session,
+                canDelete: session.StoppedAt is not null || session.StartedAt != _runningSince));
         }
 
         HasSessions = Sessions.Count > 0;
         _showingCrash = true; // Restoring the selection must not reload the view.
         SelectedSession = Sessions.FirstOrDefault(s => s.Id == selectedId);
         _showingCrash = false;
+    }
+
+    [RelayCommand]
+    private void AskDelete(SessionItem item)
+    {
+        foreach (var session in Sessions)
+        {
+            session.IsConfirmingDelete = session == item;
+        }
+    }
+
+    [RelayCommand]
+    private static void KeepSession(SessionItem item) => item.IsConfirmingDelete = false;
+
+    [RelayCommand]
+    private async Task DeleteSessionAsync(SessionItem item)
+    {
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var store = HistoryStore.Open(historyPath);
+                store.DeleteRecording(item.Id);
+            });
+        }
+#pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            item.IsConfirmingDelete = false;
+            RecordingStatus = $"Could not delete recording #{item.Id}: {ProgramFile.Describe(ex)}";
+            return;
+        }
+
+        // Also when it's shown as the minutes before a crash: its samples are gone either way.
+        _shown = null;
+        CanExport = false;
+        SelectedSession = null;
+        Heading = $"Recording #{item.Id} was deleted";
+        Subheading = "Select a recording on the left.";
+        Show([], item.Session.Interval, null);
+        ShowProcesses([]);
+        await LoadSessionsAsync();
     }
 
     public async Task ShowSessionAsync(RecordingSession session)
@@ -261,7 +324,9 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         CanExport = samples.Count > 0;
         Heading = $"Recording #{session.Id}, {Format(session.StartedAt)}";
         Subheading = samples.Count == 0
-            ? "No samples are kept for this recording (samples older than 24 hours are deleted)."
+            ? session.SampleCount == 0
+                ? "Nothing was recorded: it stopped before the first sample."
+                : "This recording's samples are gone: versions before 1.4.2 deleted them after 24 hours."
             : $"{samples.Count} samples, one every {session.Interval.TotalSeconds:0} s."
               + (session.StoppedAt is null ? " This recording ended without stopping, as it would if the PC crashed or lost power." : string.Empty);
         Show(samples, session.Interval, hardware);
@@ -364,6 +429,12 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
     [ObservableProperty]
     public partial string ProcessesNote { get; set; } = string.Empty;
 
+    // Only when it's in every reading: in older recordings it was listed only while it was busy, which overstates it.
+    private static string OwnUsage(List<ProcessSample> samples) =>
+        ProcessAnalysis.Summarize(samples).FirstOrDefault(p => p.SeenIn == samples.Count && string.Equals(p.Name, Recorder.OwnName, StringComparison.OrdinalIgnoreCase)) is { } own
+            ? string.Create(CultureInfo.InvariantCulture, $" SystemTrace itself used {own.AverageCpuPercent:0.0}% of the CPU on average and {ByteSize.Text(own.PeakPrivateBytes)} of memory at most.")
+            : string.Empty;
+
     private void ShowProcesses(List<ProcessSample> samples)
     {
         Processes.Clear();
@@ -385,6 +456,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         ProcessesNote = HasProcesses
             ? string.Create(CultureInfo.InvariantCulture, $"{samples.Count} readings, one every {Recorder.ProcessInterval.TotalSeconds:0} s. ")
               + "CPU is a share of the whole processor, as in Task Manager. Averages count 0 for readings where a program wasn't among the busiest. Click a header to sort."
+              + OwnUsage(samples)
             : "No per-program readings for this recording. Recordings made before this feature (or on a platform without it) only have the totals above.";
     }
 }

@@ -43,8 +43,8 @@ public sealed class Recorder : IDisposable
     /// <summary>How often the busiest programs are recorded. Reading every process costs more than the hardware counters.</summary>
     public static readonly TimeSpan ProcessInterval = TimeSpan.FromSeconds(5);
 
-    /// <summary>Samples older than this are deleted, keeping the history's size bounded (about 25 MB per day of recording).</summary>
-    public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
+    /// <summary>This program, as the process list names it: always recorded, so what recording itself costs is never hidden.</summary>
+    public static string? OwnName { get; } = Path.GetFileNameWithoutExtension(Environment.ProcessPath);
 
     private readonly string _historyPath;
     private readonly Func<IMetricSource> _createSource;
@@ -135,7 +135,6 @@ public sealed class Recorder : IDisposable
 
         using var store = OpenOrReport();
         var session = store.StartRecordingSession(startedAt, Interval);
-        store.PruneSamples(startedAt - Retention);
         Report(true, null);
 
         try
@@ -160,7 +159,7 @@ public sealed class Recorder : IDisposable
                     lastProcessSample = now;
                     if (processes.Sample() is { } all)
                     {
-                        processBuffer.Add(new ProcessSample(now, ProcessAnalysis.Busiest(all)));
+                        processBuffer.Add(new ProcessSample(now, ProcessAnalysis.Busiest(all, alwaysKeep: OwnName)));
                     }
                 }
 
@@ -170,7 +169,6 @@ public sealed class Recorder : IDisposable
                     buffer.Clear();
                     store.SaveProcessSamples(session, processBuffer);
                     processBuffer.Clear();
-                    store.PruneSamples(now - Retention);
                     lastSave = now;
                     savedAt = now;
                     verified = VerifySaved(session, count);

@@ -98,7 +98,7 @@ comes back only if it happens again. Heavy use, such as a game using the whole g
 "Is this normal for you?" Crash files and hardware tests are at the bottom, for those who want them.
 
 The **Recordings** tab starts and stops **live recording**, which samples CPU, memory, disk and GPU load every
-second, with the busiest programs every 5 seconds, and keeps the last 24 hours, so the minutes before a crash or freeze are preserved. It charts each
+second, with the busiest programs every 5 seconds, so the minutes before a crash or freeze are preserved. Recordings are kept until you delete them. It charts each
 session, exports any of them as JSON, and a crash with a recording before it gets a "Show recorded load before
 this crash" button. From the CLI: `systemtrace recording [id]`. All text can be selected and
 copied. It uses the same history database as the CLI; add `-- --history-db test.db` to try things on a scratch copy.

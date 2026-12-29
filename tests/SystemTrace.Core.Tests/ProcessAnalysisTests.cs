@@ -19,6 +19,7 @@ public class ProcessAnalysisTests
             Usage("idle-helper", cpu: 0, memory: 1),
         };
 
+        Assert.Contains(ProcessAnalysis.Busiest([.. all, new ProcessUsage("own", 1, 0, 0, 0)], perMeasure: 1, alwaysKeep: "OWN"), p => p.Name == "own");
         var kept = ProcessAnalysis.Busiest(all, perMeasure: 1);
 
         Assert.Equal(["game", "llama-server", "backup"], kept.Select(p => p.Name));

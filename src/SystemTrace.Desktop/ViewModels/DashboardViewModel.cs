@@ -94,7 +94,11 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Called when the app closes: stops a live recording and saves what's buffered.</summary>
-    public void Dispose() => Recordings.Dispose();
+    public void Dispose()
+    {
+        StopWatching();
+        Recordings.Dispose();
+    }
 
     public IReadOnlyList<WindowOption> WindowOptions { get; } =
     [
@@ -222,6 +226,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
+        _loadVersion++;
         Status = "Reading system logs and hardware configuration...";
         try
         {
@@ -258,6 +263,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             await SystemTab.LoadScansAsync();
             Replace(Notes, notes.OrderByDescending(n => n.At).Select(n => new NoteItem($"#{n.Id}", Format(n.At), n.Text)));
             _overview = overview;
+            _unshownEvents = false;
             _snapshot = snapshot;
             _review = review;
             OnPropertyChanged(nameof(CanExportCurrent));

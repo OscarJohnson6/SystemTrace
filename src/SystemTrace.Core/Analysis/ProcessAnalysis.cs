@@ -27,7 +27,8 @@ public static class ProcessAnalysis
     /// The programs worth storing: the busiest few by CPU, by memory, by disk, by GPU and by VRAM. Hundreds of idle
     /// background processes would multiply the storage without telling anything.
     /// </summary>
-    public static IReadOnlyList<ProcessUsage> Busiest(IReadOnlyList<ProcessUsage> all, int perMeasure = KeepPerMeasure)
+    /// <param name="alwaysKeep">A program to keep however little it uses.</param>
+    public static IReadOnlyList<ProcessUsage> Busiest(IReadOnlyList<ProcessUsage> all, int perMeasure = KeepPerMeasure, string? alwaysKeep = null)
     {
         IEnumerable<ProcessUsage> Top(Func<ProcessUsage, double> measure) =>
             all.Where(p => measure(p) > 0).OrderByDescending(measure).Take(perMeasure);
@@ -37,6 +38,7 @@ public static class ProcessAnalysis
             .Concat(Top(p => p.DiskBytesPerSecond ?? 0))
             .Concat(Top(p => p.GpuPercent ?? 0))
             .Concat(Top(p => p.GpuDedicatedBytes ?? 0))
+            .Concat(all.Where(p => string.Equals(p.Name, alwaysKeep, StringComparison.OrdinalIgnoreCase)))
             .Distinct()
             .OrderByDescending(p => p.CpuPercent)
             .ToList();
