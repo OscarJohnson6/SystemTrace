@@ -182,6 +182,34 @@ public sealed class HistoryStore : IDisposable
         );
         CREATE INDEX inventory_changes_by_item ON inventory_changes (item_id, scan_id);
         """,
+
+        // 11: AUTOINCREMENT, so the number of a deleted recording or scan is never given to a new one: it may be in an
+        // export or a note. SQLite can't add it to an existing table, so both are rebuilt.
+        """
+        CREATE TABLE recording_sessions_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            stopped_utc_ticks INTEGER,
+            interval_ms INTEGER NOT NULL,
+            sample_count INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO recording_sessions_new (id, started_utc_ticks, offset_minutes, stopped_utc_ticks, interval_ms, sample_count)
+            SELECT id, started_utc_ticks, offset_minutes, stopped_utc_ticks, interval_ms, sample_count FROM recording_sessions;
+        DROP TABLE recording_sessions;
+        ALTER TABLE recording_sessions_new RENAME TO recording_sessions;
+
+        CREATE TABLE inventory_snapshots_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            taken_utc_ticks INTEGER NOT NULL,
+            offset_minutes INTEGER NOT NULL,
+            json TEXT NOT NULL
+        );
+        INSERT INTO inventory_snapshots_new (id, taken_utc_ticks, offset_minutes, json)
+            SELECT id, taken_utc_ticks, offset_minutes, json FROM inventory_snapshots;
+        DROP TABLE inventory_snapshots;
+        ALTER TABLE inventory_snapshots_new RENAME TO inventory_snapshots;
+        """,
     ];
 
     /// <summary>The last migration that leaves the file with a lot of free space.</summary>
@@ -1057,6 +1085,13 @@ public sealed class HistoryStore : IDisposable
                 $"{DatabasePath} was created by a newer SystemTrace (schema {version}); this version understands up to {Migrations.Length}.");
         }
 
+        if (version == Migrations.Length)
+        {
+            return;
+        }
+
+        // Rebuilding a table drops it while others still refer to it. SQLite ignores this setting inside a transaction.
+        Execute("PRAGMA foreign_keys = OFF;");
         var shrinks = version is > 0 and < LastShrinkingVersion;
         while (version < Migrations.Length)
         {
@@ -1080,6 +1115,7 @@ public sealed class HistoryStore : IDisposable
             transaction.Commit();
         }
 
+        Execute("PRAGMA foreign_keys = ON;");
         if (shrinks)
         {
             Shrink();

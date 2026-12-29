@@ -147,6 +147,23 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void ADeletedRecordingsNumberIsNeverUsedAgain()
+    {
+        long newest;
+        using (var store = HistoryStore.Open(DatabasePath))
+        {
+            store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+            newest = store.StartRecordingSession(Time, TimeSpan.FromSeconds(1));
+            store.DeleteRecording(newest);
+        }
+
+        using var reopened = HistoryStore.Open(DatabasePath);
+        Assert.Equal(newest + 1, reopened.StartRecordingSession(Time, TimeSpan.FromSeconds(1)));
+        reopened.DeleteAllRecordings();
+        Assert.Equal(newest + 2, reopened.StartRecordingSession(Time, TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
     public void AHistoryFromBeforeSharedStorageKeepsEveryEventSampleAndScan()
     {
         DiagnosticEvent Event(long record, string? message, string value) =>
