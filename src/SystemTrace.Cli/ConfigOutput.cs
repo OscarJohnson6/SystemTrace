@@ -33,6 +33,13 @@ internal static class ConfigOutput
             var dated = gpu.DriverDate is { } d ? $"dated {TextFormat.Date(d)}" : null;
             writer.WriteLine($"  {gpu.Name ?? TextFormat.Unavailable}: driver {driver ?? TextFormat.Unavailable} {dated}".TrimEnd());
         }
+
+        TextFormat.Field(writer, "Disks", snapshot.Disks.Count == 0 ? null : $"{snapshot.Disks.Count}");
+        foreach (var disk in snapshot.Disks)
+        {
+            var volumes = disk.DriveLetters.Count == 0 ? null : $"({string.Join(", ", disk.DriveLetters)})";
+            writer.WriteLine($"  {disk.Name ?? $"Disk {disk.Number}",-16} {Join(disk.Model, disk.SizeBytes is { } size ? TextFormat.Bytes(size) : null, volumes) ?? TextFormat.Unavailable}");
+        }
     }
 
     private static string DescribeModule(MemoryModule module)

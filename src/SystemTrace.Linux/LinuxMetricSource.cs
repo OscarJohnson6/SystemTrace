@@ -7,7 +7,8 @@ namespace SystemTrace.Linux;
 
 /// <summary>
 /// Reads hardware load from /proc and /sys. Needs no root. In a memory-limited container, memory is measured against
-/// the container's own limit; CPU and disks are always the whole machine's. The GPU isn't read on Linux yet.
+/// the container's own limit; CPU and disks are always the whole machine's. Graphics cards are read where the driver says how
+/// busy they are (AMD, Raspberry Pi).
 /// </summary>
 [SupportedOSPlatform("linux")]
 public sealed class LinuxMetricSource : IMetricSource
@@ -18,6 +19,7 @@ public sealed class LinuxMetricSource : IMetricSource
     private Dictionary<string, DiskCounters> _disks = [];
     private ulong? _oomKills;
     private long _sampledAt;
+    private readonly LinuxSensors _sensors = new();
 
     public IReadOnlyDictionary<string, double> Sample()
     {
@@ -26,6 +28,7 @@ public sealed class LinuxMetricSource : IMetricSource
         AddCpu(values);
         AddMemory(values);
         AddDisks(values, Stopwatch.GetElapsedTime(_sampledAt, now));
+        _sensors.Read(values);
         _sampledAt = now;
         return values;
     }

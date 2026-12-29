@@ -19,9 +19,9 @@ public sealed partial class DashboardViewModel
     [ObservableProperty]
     public partial string? TimelineCrashNote { get; set; }
 
-    private const string NoCrashRecords = ". Crashes then aren't known: Windows had already overwritten its records";
+    private const string NoCrashRecords = ". Crashes then aren't known: the system had already overwritten its records";
 
-    private const string GapReason = "no records. Windows overwrote its logs before SystemTrace was opened again, so nothing is known about this time";
+    private const string GapReason = "no records. The system overwrote its logs before SystemTrace was opened again, so nothing is known about this time";
 
     [ObservableProperty]
     public partial string TimelineTitle { get; set; } = "What happened";

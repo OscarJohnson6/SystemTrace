@@ -10,7 +10,7 @@ Everything the app shows is also available in a terminal. In the download it's `
 | Command | What it does |
 |---|---|
 | `info` | Identifies the PC |
-| `config` | Firmware, memory (speed, voltage, part number) and graphics drivers |
+| `config` | Firmware, memory (speed, voltage, part number), graphics drivers and disks |
 | `problems --since 7d` | What looks wrong, in plain words: whether it matters and what to try |
 | `events --since 7d` | Crashes, unexpected shutdowns and repeated errors. Several log records about one crash count once |
 | `changes --since 90d` | Updates, drivers, services and programs installed or removed. `--all` adds routine ones |

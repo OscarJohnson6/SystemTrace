@@ -61,6 +61,16 @@ internal static class ProblemsCommand
             Console.WriteLine($"  Found in: {problem.FoundIn}");
         }
 
+        // The window lists these right below the problems; here they'd otherwise go unnoticed.
+        var shown = review.Problems.SelectMany(p => p.Keys).ToHashSet(StringComparer.Ordinal);
+        var others = overview.Findings.Count(f => f.Key.StartsWith("event:", StringComparison.Ordinal)
+            && f.State is not (FindingState.Resolved or FindingState.Ignored) && !shown.Contains(f.Key));
+        if (others > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"The logs also hold {others} other {(others == 1 ? "kind of error" : "kinds of errors")}, such as failed services. See them with: systemtrace events");
+        }
+
         if (review.Questions.Count > 0)
         {
             Console.WriteLine();

@@ -34,7 +34,7 @@ public static class UsageFindings
             .Where(d => d.Slow >= MinimumPauses && d.Slow >= d.Total * MinimumPauseShare)
             .Select(d =>
             {
-                var letters = hardware?.Disks.FirstOrDefault(x => x.Number.ToString(CultureInfo.InvariantCulture) == d.Disk)?.DriveLetters ?? [];
+                var letters = hardware?.Disks.FirstOrDefault(x => x.Is(d.Disk) && x.Name is null)?.DriveLetters ?? [];
                 var name = letters.Count > 0 ? $"drive {string.Join(", ", letters)}" : $"disk {d.Disk}";
                 var key = $"recording:slow-drive:{d.Disk}";
                 return new Problem(

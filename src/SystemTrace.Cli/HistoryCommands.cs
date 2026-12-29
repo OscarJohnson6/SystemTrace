@@ -76,7 +76,7 @@ internal static class HistoryCommands
         {
             Console.WriteLine(everything
                 ? $"This would permanently delete {string.Join(", ", DataRemoval.Folders(path).Prepend(path))}: all collected events, recordings, scans, notes and resolutions, and any copied crash dumps, debugger and symbol files listed."
-                  + " Events still in the Windows logs can be collected again; recordings and anything Windows has since deleted cannot."
+                  + " Events still in the system's logs can be collected again; recordings and anything the system has since deleted cannot."
                 : $"This would remove every resolution and ignore from {path}, making all findings active again. History itself is kept.");
             Console.WriteLine("Add --yes to do it.");
             return 1;
@@ -153,11 +153,17 @@ internal static class HistoryCommands
             return await FailAsync("Compare around a note number (systemtrace note list) or a date like 2026-11-24.");
         }
 
+        if (pivot > now)
+        {
+            return await FailAsync($"{TextFormat.DateTime(pivot)} is in the future, so there is nothing to compare yet.");
+        }
+
         var snapshots = store.GetSnapshots();
         var before = snapshots.LastOrDefault(s => s.TakenAt <= pivot);
         var after = snapshots.LastOrDefault(s => s.TakenAt > pivot);
         var comparison = BeforeAfterComparison.Create(
             store.GetEvents(),
+            store.GetLogCoverage(),
             pivot,
             now,
             before is null ? null : store.LoadSnapshot(before.Id),

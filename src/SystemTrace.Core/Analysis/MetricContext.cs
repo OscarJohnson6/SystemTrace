@@ -69,7 +69,7 @@ public static class MetricContext
                 break;
             default:
                 if (m.Metric.Split('.') is ["disk", var number, _]
-                    && hardware?.Disks.FirstOrDefault(d => d.Number.ToString(CultureInfo.InvariantCulture) == number) is { } disk)
+                    && hardware?.Disks.FirstOrDefault(d => d.Is(number)) is { } disk)
                 {
                     var letters = disk.DriveLetters.Count == 0 ? string.Empty : $" ({string.Join(", ", disk.DriveLetters)})";
                     label = $"{m.Display.Label.Replace($"Disk {number}", $"Disk {number}{letters}", StringComparison.Ordinal)} {disk.Model}".TrimEnd();

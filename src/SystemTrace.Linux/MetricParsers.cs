@@ -186,4 +186,31 @@ internal static class MetricParsers
 
     private static bool TryNumber(string? text, out ulong value) =>
         ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+
+    // "render  602978876240645  12  3456": a name, the time, how many jobs, and the time worked, both in nanoseconds.
+    public static IReadOnlyDictionary<string, GpuQueue> ParseGpuQueues(string text)
+    {
+        var queues = new Dictionary<string, GpuQueue>(StringComparer.Ordinal);
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.Split('\t', StringSplitOptions.TrimEntries) is [var name, var time, _, var worked]
+                && ulong.TryParse(time, NumberStyles.None, CultureInfo.InvariantCulture, out var t)
+                && ulong.TryParse(worked, NumberStyles.None, CultureInfo.InvariantCulture, out var w)
+                && name != "cpu") // Work the driver does on the processor.
+            {
+                queues[name] = new GpuQueue(t, w);
+            }
+        }
+
+        return queues;
+    }
+
+    /// <summary>The busiest queue, as Windows shows the busiest engine. Null when no time passed or a counter restarted.</summary>
+    public static double? GpuPercent(IReadOnlyDictionary<string, GpuQueue> before, IReadOnlyDictionary<string, GpuQueue> after) =>
+        after.Max(q => before.TryGetValue(q.Key, out var b) && q.Value.Time > b.Time && q.Value.Worked >= b.Worked
+            ? Math.Min(100, 100.0 * (q.Value.Worked - b.Worked) / (q.Value.Time - b.Time))
+            : (double?)null);
 }
+
+/// <summary>One kind of work a graphics card does: when it was read, and how long it has worked in total.</summary>
+internal readonly record struct GpuQueue(ulong Time, ulong Worked);

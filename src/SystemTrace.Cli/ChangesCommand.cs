@@ -13,7 +13,7 @@ internal static class ChangesCommand
         using var store = History.Open(historyPath);
         if (await EventOverviewLoader.LoadAsync(store, since, cancellationToken: cancellationToken) is not { } overview)
         {
-            await Console.Error.WriteLineAsync("Change collection is only implemented on Windows so far.");
+            await Console.Error.WriteLineAsync("Reading the logs isn't implemented on this platform yet.");
             return 2;
         }
 

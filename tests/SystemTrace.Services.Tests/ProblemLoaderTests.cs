@@ -10,7 +10,7 @@ public sealed class ProblemLoaderTests : IDisposable
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Now;
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("systemtrace-problems-test-");
-    private readonly HistoryStore _store;
+    private HistoryStore _store;
 
     public ProblemLoaderTests() => _store = HistoryStore.Open(Path.Combine(_folder.FullName, "history.db"));
 
@@ -51,6 +51,22 @@ public sealed class ProblemLoaderTests : IDisposable
         Assert.DoesNotContain(Load().Problems, p => p.Id == drive.Id);
         Record(Now.AddMinutes(-10));
         Assert.NotNull(Assert.Single(Load().Problems, p => p.Id == drive.Id).CameBack);
+    }
+
+    [Fact]
+    public void ARecordingMadeAfterDeletingAllDataIsNotMistakenForTheOldOne()
+    {
+        // Results are remembered per recording, and a new history starts counting at 1 again.
+        Record(Now.AddDays(-3));
+        var old = Assert.Single(Load().Problems);
+        var path = _store.DatabasePath;
+        _store.Dispose();
+        HistoryStore.DeleteDatabase(path);
+        _store = HistoryStore.Open(path);
+
+        Record(Now.AddMinutes(-10));
+
+        Assert.NotEqual(old.FoundIn, Assert.Single(Load().Problems).FoundIn); // Another day.
     }
 
     [Fact]

@@ -55,7 +55,13 @@ public sealed class LinuxEventLogProvider : IEventLogProvider
                 .Concat(JournalBoots.UncleanEnds(boots, Records(shutdowns.Output)).Where(e => since is null || e.Timestamp >= since))
                 .ToList();
             events.AddRange(found);
-            return new EventSourceResult(LogCoverage.CrashLog, EventSourceStatus.Read, found.Count, ForgetsAtRestart(boots) ? ForgetsText : null)
+            string?[] limits =
+            [
+                ForgetsAtRestart(boots) ? ForgetsText : null,
+                LogsProgramCrashes(SysFs.ReadOrNull("/proc/sys/debug/exception-trace"), SysFs.ReadOrNull("/proc/sys/kernel/core_pattern")) ? null : NoProgramCrashesText,
+            ];
+            var detail = string.Join(' ', limits.OfType<string>());
+            return new EventSourceResult(LogCoverage.CrashLog, EventSourceStatus.Read, found.Count, detail.Length == 0 ? null : detail)
             {
                 OldestRecord = boots.Min(b => b.First),
             };
@@ -69,6 +75,16 @@ public sealed class LinuxEventLogProvider : IEventLogProvider
     private const string ForgetsText =
         "This system keeps its log in memory and loses it at every restart, so a crash before the last start can't be seen. "
         + "The setting is Storage= in journald.conf.";
+
+    private const string NoProgramCrashesText =
+        "This system doesn't log it when a program crashes, so those can't be seen either. Installing systemd-coredump would log them.";
+
+    /// <summary>
+    /// The kernel mentions crashed programs only when told to, which is usual on PCs but not on ARM boards, and systemd
+    /// only when its crash handler is installed. Files that can't be read say nothing, so then it isn't claimed.
+    /// </summary>
+    internal static bool LogsProgramCrashes(string? exceptionTrace, string? corePattern) =>
+        exceptionTrace?.Trim() != "0" || corePattern is null || corePattern.Contains("systemd-coredump", StringComparison.Ordinal);
 
     // Raspberry Pi OS does this to spare its SD card. A log on disk would be in /var/log/journal.
     private static bool ForgetsAtRestart(IReadOnlyList<JournalBoot> boots)

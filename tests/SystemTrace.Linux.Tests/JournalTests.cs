@@ -134,6 +134,14 @@ public class JournalTests
     public void AnUnreadableLogIsNeverMistakenForAQuietOne(int exitCode, string errors, EventSourceStatus expected) =>
         Assert.Equal(expected, LinuxEventLogProvider.Problem((exitCode, string.Empty, errors))?.Status);
 
+    [Theory]
+    [InlineData("0\n", "core\n", false)] // Raspberry Pi OS.
+    [InlineData("1\n", "core\n", true)]
+    [InlineData("0\n", "|/usr/lib/systemd/systemd-coredump %P\n", true)]
+    [InlineData(null, "core\n", true)] // Not known, so not claimed.
+    public void ASystemThatDoesNotLogProgramCrashesIsRecognized(string? exceptionTrace, string corePattern, bool logged) =>
+        Assert.Equal(logged, LinuxEventLogProvider.LogsProgramCrashes(exceptionTrace, corePattern));
+
     [Fact]
     public void AReadableLogIsNoProblem() => Assert.Null(LinuxEventLogProvider.Problem((0, "{}", string.Empty)));
 #pragma warning restore CA1416

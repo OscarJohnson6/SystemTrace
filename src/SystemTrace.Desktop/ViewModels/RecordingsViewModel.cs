@@ -185,7 +185,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     public string ExportDescription =>
         "The recording shown: every sample at full resolution, min, average and peak per metric, the hardware it ran on, and "
-        + "anything Windows logged meanwhile. Useful for comparing how hard different programs push each component.";
+        + "anything the system logged meanwhile. Useful for comparing how hard different programs push each component.";
 
     public PreparedExport? PrepareExport() => _shown is not { } request
         ? null
@@ -202,7 +202,8 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     // Shown as charts; the rest (available memory, shared GPU memory, 3D engine) only in the table.
     private static readonly HashSet<string> ChartedMetrics =
-        [MetricNames.CpuTotal, MetricNames.CpuBusiestCore, MetricNames.MemoryUsed, MetricNames.GpuUtilization, MetricNames.GpuDedicatedMemory];
+        [MetricNames.CpuTotal, MetricNames.CpuBusiestCore, MetricNames.MemoryUsed, MetricNames.GpuUtilization, MetricNames.GpuDedicatedMemory,
+         MetricNames.CpuTemperature, MetricNames.GpuTemperature];
 
     private static readonly IBrush[] Palette = new[] { "#4F6BED", "#0099BC", "#8764B8", "#D13438", "#E8912D", "#498205", "#C239B3", "#7A7574" }
         .Select(hex => (IBrush)new SolidColorBrush(Color.Parse(hex)))
@@ -384,7 +385,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         }
 
         Subheading = $"The last {CrashContext.Window.TotalMinutes:0} minutes recorded. The last sample was at {context.LastSampleAt.LocalDateTime:HH:mm:ss}, "
-            + $"{Duration(context.GapBeforeDetection)} before Windows recorded the incident after restarting. "
+            + $"{Duration(context.GapBeforeDetection)} before the system recorded the incident after restarting. "
             + (context.EndedUnexpectedly
                 ? "The recording ended without stopping, consistent with the PC going down; up to 10 seconds before that may not have been saved."
                 : "The recording was stopped normally before the incident, so these samples may not show the moments leading up to it.");

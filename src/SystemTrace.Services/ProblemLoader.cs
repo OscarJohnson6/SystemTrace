@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
@@ -6,13 +7,21 @@ using SystemTrace.Storage;
 namespace SystemTrace.Services;
 
 /// <summary>
-/// Everything worth looking at, from all of SystemTrace's sources: Windows' logs, recordings, deep scans and the hardware.
+/// Everything worth looking at, from all of SystemTrace's sources: the system's logs, recordings, deep scans and the hardware.
 /// The user's answers are ordinary resolutions with their own keys, so they needed no new table.
 /// </summary>
 public static class ProblemLoader
 {
     /// <summary>Reading every saved sample gets slow, and older recordings say less about the PC now.</summary>
     private const int RecordingsToCheck = 3;
+
+    /// <summary>
+    /// What finished recordings showed, because they can't change and reading hours of samples at every refresh is slow.
+    /// The session's times are part of the key: after deleting all data, recording numbers start again at 1.
+    /// </summary>
+    private static readonly ConcurrentDictionary<(string Database, RecordingSession Session, string Drives), RecordingFindings> Checked = new();
+
+    private sealed record RecordingFindings(IReadOnlyList<Problem> SlowDrives, IReadOnlyList<NormalQuestion> HeavyPrograms);
 
     private const string NotNormalSetting = "problems.not_normal";
 
@@ -31,7 +40,8 @@ public static class ProblemLoader
             var end = session.StoppedAt ?? sessions.LastOrDefault(s => s.StartedAt > session.StartedAt)?.StartedAt.AddTicks(-1) ?? DateTimeOffset.Now;
 
             // The newest recording that shows something wins; answers given after a recording cover it.
-            foreach (var problem in UsageFindings.SlowDrives(session, store.GetSamples(session.StartedAt, end), hardware))
+            var found = Check(store, session, end, hardware);
+            foreach (var problem in found.SlowDrives)
             {
                 if (seen.Add(problem.Id) && !IsAnswered(resolutions, problem.Id, session.StartedAt))
                 {
@@ -42,7 +52,7 @@ public static class ProblemLoader
                 }
             }
 
-            questions.AddRange(UsageFindings.HeavyPrograms(session, store.GetProcessSamples(session.StartedAt, end))
+            questions.AddRange(found.HeavyPrograms
                 .Where(q => seen.Add(q.Id) && !IsAnswered(resolutions, q.Id, session.StartedAt)));
         }
 
@@ -70,6 +80,17 @@ public static class ProblemLoader
             LastRecording = sessions.FirstOrDefault()?.StartedAt,
             LastDeepScan = scan?.TakenAt,
         };
+    }
+
+    private static RecordingFindings Check(HistoryStore store, RecordingSession session, DateTimeOffset end, ConfigurationSnapshot? hardware)
+    {
+        RecordingFindings Read() => new(
+            UsageFindings.SlowDrives(session, store.GetSamples(session.StartedAt, end), hardware),
+            UsageFindings.HeavyPrograms(session, store.GetProcessSamples(session.StartedAt, end)));
+
+        // One without an end may still be running. Drive letters are part of the text, so of the key too.
+        var drives = string.Join('|', hardware?.Disks.Select(d => $"{d.Number}{string.Concat(d.DriveLetters)}") ?? []);
+        return session.StoppedAt is null ? Read() : Checked.GetOrAdd((store.DatabasePath, session, drives), _ => Read());
     }
 
     /// <summary>Marks a problem or question as dealt with.</summary>

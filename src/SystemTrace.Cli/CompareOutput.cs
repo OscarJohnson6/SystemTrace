@@ -9,14 +9,21 @@ internal static class CompareOutput
     public static void WriteText(TextWriter writer, BeforeAfterComparison comparison, string label, SnapshotEntry? before, SnapshotEntry? after)
     {
         writer.WriteLine($"Comparing before and after {TextFormat.DateTime(comparison.Pivot)} ({label})");
-        writer.WriteLine($"  Before: {TextFormat.DateTime(comparison.BeforeStart)} .. {TextFormat.DateTime(comparison.Pivot)}  ({Days(comparison.BeforeLength)} of recorded history)");
-        writer.WriteLine($"  After:  {TextFormat.DateTime(comparison.Pivot)} .. {TextFormat.DateTime(comparison.AfterEnd)}  ({Days(comparison.AfterLength)})");
+        writer.WriteLine($"  Before: {TextFormat.DateTime(comparison.BeforeStart)} .. {TextFormat.DateTime(comparison.Pivot)}  ({Recorded(comparison.BeforeRecorded, comparison.BeforeLength)})");
+        writer.WriteLine($"  After:  {TextFormat.DateTime(comparison.Pivot)} .. {TextFormat.DateTime(comparison.AfterEnd)}  ({Recorded(comparison.AfterRecorded, comparison.AfterLength)})");
 
         var minimum = BeforeAfterComparison.MinimumPeriod.TotalDays;
-        if (comparison.AfterLength < BeforeAfterComparison.MinimumPeriod || comparison.BeforeLength < BeforeAfterComparison.MinimumPeriod)
+        if (comparison.BeforeRecorded + comparison.AfterRecorded < (comparison.AfterEnd - comparison.BeforeStart) * 0.95)
         {
-            writer.WriteLine($"  A period is shorter than {minimum:0} days, so rates are not shown: intermittent problems can go that long");
-            writer.WriteLine("  without occurring, so zero occurrences would not mean the change helped.");
+            writer.WriteLine("  Part of this time has no crash records, so what happened then isn't known. Rates count only recorded days.");
+        }
+
+        var (shortBefore, shortAfter) = (comparison.BeforeRecorded < BeforeAfterComparison.MinimumPeriod, comparison.AfterRecorded < BeforeAfterComparison.MinimumPeriod);
+        if (shortBefore || shortAfter)
+        {
+            var side = (shortBefore, shortAfter) switch { (true, true) => "Both sides have", (true, _) => "The time before has", _ => "The time after has" };
+            writer.WriteLine($"  {side} less than {minimum:0} days of crash records, too little for a crash rate: intermittent problems can go");
+            writer.WriteLine("  that long without occurring, so zero occurrences would not mean the change helped.");
         }
 
         writer.WriteLine();
@@ -50,6 +57,9 @@ internal static class CompareOutput
         writer.WriteLine();
         writer.WriteLine("  Fewer occurrences after a change is consistent with it helping, not proof: other things may have changed too.");
     }
+
+    private static string Recorded(TimeSpan recorded, TimeSpan length) =>
+        recorded < length * 0.95 ? $"crash records for {Days(recorded)} of {Days(length)}" : Days(length);
 
     private static string Days(TimeSpan span) =>
         string.Create(CultureInfo.InvariantCulture, $"{span.TotalDays:0.0} days");

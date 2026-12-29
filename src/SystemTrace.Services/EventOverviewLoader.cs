@@ -32,11 +32,11 @@ public sealed record EventOverview(
 public static class EventOverviewLoader
 {
     /// <summary>Only copies new events into the history. Much cheaper than loading, and often there is nothing new.</summary>
-    /// <returns>How many were added.</returns>
-    public static async Task<int> SyncAsync(HistoryStore store, CancellationToken cancellationToken = default) =>
+    /// <returns>How many were added, and what was read; null where event collection isn't implemented.</returns>
+    public static async Task<(int Added, IReadOnlyList<EventSourceResult> Sources)?> SyncAsync(HistoryStore store, CancellationToken cancellationToken = default) =>
         PlatformServices.CreateEventLogProvider() is { } provider
-            ? (await HistorySync.SyncAsync(store, provider, cancellationToken)).Added
-            : 0;
+            ? await HistorySync.SyncAsync(store, provider, cancellationToken)
+            : null;
 
     /// <summary>
     /// Syncs new events into the history, then analyzes the history for the window. The CLI and
@@ -45,15 +45,12 @@ public static class EventOverviewLoader
     /// <returns>Null where event collection is not implemented for this platform.</returns>
     /// <param name="until">End of the window for a custom range; null means up to now.</param>
     public static async Task<EventOverview?> LoadAsync(
-        HistoryStore store, DateTimeOffset? since, DateTimeOffset? until = null, CancellationToken cancellationToken = default)
+        HistoryStore store, DateTimeOffset? since, DateTimeOffset? until = null, CancellationToken cancellationToken = default) =>
+        await SyncAsync(store, cancellationToken) is var (_, sources) ? Load(store, sources, since, until) : null;
+
+    /// <summary>Analyzes the history as it is, right after a sync that already read the logs.</summary>
+    public static EventOverview Load(HistoryStore store, IReadOnlyList<EventSourceResult> sources, DateTimeOffset? since, DateTimeOffset? until)
     {
-        if (PlatformServices.CreateEventLogProvider() is not { } provider)
-        {
-            return null;
-        }
-
-        var (_, sources) = await HistorySync.SyncAsync(store, provider, cancellationToken);
-
         // Analyze the history, not just what the logs still hold: older events survive log rotation there.
         var events = store.GetEvents(since);
         if (until is { } end)
@@ -63,7 +60,7 @@ public static class EventOverviewLoader
         var analysis = EventAnalyzer.Analyze(events);
         var findings = FindingReview.Review(analysis, events, store.GetResolutions());
         // Changes look at all of history, so a driver installed long ago and reinstalled now isn't mistaken for new.
-        var history = since is null ? events : store.GetEvents();
+        var history = store.GetChangeHistory();
         return new EventOverview(since, sources, events, analysis, findings)
         {
             Until = until,

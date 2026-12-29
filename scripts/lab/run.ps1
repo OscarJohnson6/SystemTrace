@@ -122,6 +122,7 @@ try {
             $counts = { param($x) "$(@($x.analysis.crashes).Count) $(($x.analysis.eventGroups | Sort-Object kind | ForEach-Object { $_.count }) -join ' ')" }
             Assert $name "counts nothing twice when read again" ((& $counts $e) -eq (& $counts $again)) (& $counts $again)
             Assert $name "explains them" ($log -match "The drive sdb had 2 errors" -and $log -match "Memory ran out once") "drive and memory"
+            Assert $name "mentions the other errors too" ($log -match "2 other kinds of errors") "2 other kinds: the crash and the service"
             Assert $name "connects the kernel update to the crash" ($log -match "Installed in the week before: linux-image-demo") "linux-image-demo"
             $denied, $none = ($log -split "== not allowed")[1] -split "== no log"
             Assert $name "says when it may not read the log" ($denied -match "systemd-journal group" -and $denied -notmatch "No problems found") "says who can allow it"

@@ -35,6 +35,11 @@ public static class MetricNames
     /// <summary>Average time per read or write, in milliseconds.</summary>
     public static string DiskLatency(string disk) => string.Create(CultureInfo.InvariantCulture, $"disk.{disk}.latency_ms");
 
+    /// <summary>The whole processor chip, not its hottest core. Linux only so far.</summary>
+    public const string CpuTemperature = "cpu.temperature_celsius";
+
+    public const string GpuTemperature = "gpu.temperature_celsius";
+
     private const double GiB = 1024.0 * 1024 * 1024;
 
     /// <summary>How to show a metric: a readable label, a display unit, and a sort order that groups related metrics.</summary>
@@ -51,6 +56,8 @@ public static class MetricNames
             case Gpu3D: return new("GPU 3D engine", "%", 1, true, 5);
             case GpuDedicatedMemory: return new("VRAM in use", "GiB", GiB, false, 6);
             case GpuSharedMemory: return new("Shared GPU memory", "GiB", GiB, false, 7);
+            case CpuTemperature: return new("CPU temperature", "°C", 1, false, 9);
+            case GpuTemperature: return new("GPU temperature", "°C", 1, false, 9);
         }
 
         // disk.<n>.active_percent and disk.<n>.latency_ms, ordered by disk number.

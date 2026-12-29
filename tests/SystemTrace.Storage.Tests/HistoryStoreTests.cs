@@ -41,6 +41,16 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void ChangeHistoryHoldsEveryChangeAndWhereEachLogStarts()
+    {
+        using var store = HistoryStore.Open(DatabasePath);
+        var change = Event(Time.AddDays(2), 3) with { Kind = EventKind.SystemChange, Change = new SystemChange(ChangeType.ProgramInstalled, "App", "1", false) };
+        store.ImportEvents([Event(Time, 1), Event(Time.AddDays(1), 2), change, Event(Time.AddDays(3), 4), Event(Time.AddDays(4), 5) with { Channel = "Other" }]);
+
+        Assert.Equal([1, 3, 5], store.GetChangeHistory().Select(e => e.RecordId));
+    }
+
+    [Fact]
     public void ImportingTheSameEventsAgainAddsNothing()
     {
         var events = Enumerable.Range(0, 3).Select(i => Event(Time.AddMinutes(i), recordId: i)).ToList();

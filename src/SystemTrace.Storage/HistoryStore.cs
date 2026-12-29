@@ -368,13 +368,25 @@ public sealed class HistoryStore : IDisposable
     }
 
     /// <param name="since">Null for every stored event.</param>
-    public List<DiagnosticEvent> GetEvents(DateTimeOffset? since = null)
+    public List<DiagnosticEvent> GetEvents(DateTimeOffset? since = null) => ReadEvents("timestamp_utc_ticks >= $since", since);
+
+    /// <summary>
+    /// Every installation and update, plus the first record of each log: all that's needed to tell what is new, without
+    /// reading a long history's many thousands of other events.
+    /// </summary>
+    public List<DiagnosticEvent> GetChangeHistory() => ReadEvents(
+        """
+        change_json IS NOT NULL OR (provider, channel, timestamp_utc_ticks) IN
+            (SELECT provider, channel, MIN(timestamp_utc_ticks) FROM events GROUP BY provider, channel)
+        """);
+
+    private List<DiagnosticEvent> ReadEvents(string condition, DateTimeOffset? since = null)
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT provider, channel, event_id, record_id, timestamp_utc_ticks, offset_minutes, severity, kind,
                 subject, detail, file_path, bug_check_json, power_button_pressed, message_id, data_id, test_json, change_json
-            FROM events WHERE timestamp_utc_ticks >= $since ORDER BY timestamp_utc_ticks
+            FROM events WHERE {condition} ORDER BY timestamp_utc_ticks
             """;
         command.Parameters.AddWithValue("$since", since?.UtcTicks ?? 0);
 

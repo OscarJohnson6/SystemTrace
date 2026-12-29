@@ -22,21 +22,54 @@ public static class RecordingAnalysis
 
     public static IReadOnlyList<MetricSummary> Summarize(IReadOnlyList<MetricSample> samples, TimeSpan interval)
     {
-        return samples
-            .SelectMany(s => s.Values.Select(v => (s.Timestamp, Metric: v.Key, v.Value)))
-            .GroupBy(x => x.Metric, StringComparer.Ordinal)
-            .Select(g =>
+        // One pass without intermediate lists: this runs at every redraw of a recording that can be hours long.
+        var totals = new Dictionary<string, Totals>(StringComparer.Ordinal);
+        foreach (var sample in samples)
+        {
+            foreach (var (metric, value) in sample.Values)
             {
-                var display = MetricNames.Describe(g.Key);
-                var values = g.Select(x => (x.Timestamp, Value: x.Value / display.Divisor)).ToList();
-                var peak = values.MaxBy(x => x.Value);
-                var high = display.IsPercent ? interval * values.Count(x => x.Value >= HighThreshold) : TimeSpan.Zero;
-                return new MetricSummary(
-                    g.Key, display, values.Min(x => x.Value), values.Average(x => x.Value), peak.Value, peak.Timestamp, values[^1].Value, high);
-            })
+                if (!totals.TryGetValue(metric, out var total))
+                {
+                    totals[metric] = total = new Totals(MetricNames.Describe(metric));
+                }
+
+                total.Add(sample.Timestamp, value / total.Display.Divisor);
+            }
+        }
+
+        return totals
+            .Select(t => new MetricSummary(
+                t.Key, t.Value.Display, t.Value.Min, t.Value.Sum / t.Value.Count, t.Value.Max, t.Value.MaxAt, t.Value.Last,
+                t.Value.Display.IsPercent ? interval * t.Value.High : TimeSpan.Zero))
             .OrderBy(s => s.Display.Order)
             .ThenBy(s => s.Metric, StringComparer.Ordinal)
             .ToList();
+    }
+
+    private sealed class Totals(MetricDisplay display)
+    {
+        public MetricDisplay Display { get; } = display;
+        public double Min { get; private set; } = double.PositiveInfinity;
+        public double Max { get; private set; } = double.NegativeInfinity;
+        public DateTimeOffset MaxAt { get; private set; }
+        public double Sum { get; private set; }
+        public double Last { get; private set; }
+        public int Count { get; private set; }
+        public int High { get; private set; }
+
+        public void Add(DateTimeOffset at, double value)
+        {
+            Min = Math.Min(Min, value);
+            if (value > Max)
+            {
+                (Max, MaxAt) = (value, at);
+            }
+
+            Sum += value;
+            Last = value;
+            Count++;
+            High += value >= HighThreshold ? 1 : 0;
+        }
     }
 
     /// <summary>One metric over time in display units, with NaN where a sample lacks it (so a chart can leave a gap).</summary>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using SystemTrace.Core.Models;
 using SystemTrace.Services;
 using SystemTrace.Storage;
 
@@ -18,6 +19,8 @@ public sealed partial class DashboardViewModel
 
     // Raised by every other way of loading, so a quiet refresh that started before it doesn't overwrite its newer result.
     private int _loadVersion;
+
+    private sealed record Refreshed(EventOverview Overview, ProblemReview Review, HashSet<DateTimeOffset> Recorded);
 
     // Events were stored but not shown, because something else was loading.
     private bool _unshownEvents;
@@ -76,17 +79,16 @@ public sealed partial class DashboardViewModel
         var (snapshot, unshown) = (_snapshot, _unshownEvents);
         try
         {
-            var (added, loaded) = await Task.Run(async () =>
+            var (added, loaded) = await Task.Run<(int, Refreshed?)>(async () =>
             {
                 using var store = HistoryStore.Open(_historyPath);
-                var added = await EventOverviewLoader.SyncAsync(store);
-                if (added == 0 && !unshown)
+                if (await EventOverviewLoader.SyncAsync(store) is not var (added, sources) || (added == 0 && !unshown))
                 {
                     return (0, null);
                 }
 
-                var overview = await EventOverviewLoader.LoadAsync(store, since, until);
-                return (added, overview is null ? null : new { Overview = overview, Review = ProblemLoader.Load(store, overview, snapshot), Recorded = CrashesWithRecording(store, overview) });
+                var overview = EventOverviewLoader.Load(store, sources, since, until);
+                return (added, new Refreshed(overview, ProblemLoader.Load(store, overview, snapshot), CrashesWithRecording(store, overview)));
             });
 
             _unshownEvents |= added > 0;

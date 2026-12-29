@@ -16,6 +16,22 @@ internal static class SysFs
         }
     }
 
+    public static IReadOnlyList<string> Folders(string path) => List(() => Directory.GetDirectories(path));
+
+    public static IReadOnlyList<string> Files(string path, string pattern) => List(() => Directory.GetFiles(path, pattern));
+
+    private static string[] List(Func<string[]> read)
+    {
+        try
+        {
+            return read().Order(StringComparer.Ordinal).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     public static async Task<string?> ReadOrNullAsync(string path, CancellationToken cancellationToken)
     {
         try

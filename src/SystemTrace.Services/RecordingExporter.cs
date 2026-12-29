@@ -173,7 +173,7 @@ public static class RecordingExporter
         snapshot.Gpus.Select(g => new ExportedGpu(
             g.Name, g.DedicatedMemoryBytes is { } v ? Round(v / GiB) : null, g.VendorDriverVersion ?? g.DriverVersion)).ToList(),
         snapshot.Disks.Select(d => new ExportedDisk(
-            d.Number, d.Model, d.SizeBytes is { } s ? Round(s / GiB) : null, d.DriveLetters)).ToList());
+            d.Number, d.Model, d.SizeBytes is { } s ? Round(s / GiB) : null, d.DriveLetters) { Name = d.Name }).ToList());
 
     private const double GiB = 1024.0 * 1024 * 1024;
 
@@ -189,12 +189,14 @@ public static class RecordingExporter
         ["gpu.utilization_percent"] = "The busiest GPU engine type, which is what Task Manager shows as GPU utilization.",
         ["gpu.vram.dedicated_bytes"] = "Dedicated video memory allocated (shown in GiB). Allocated is not busy: a GPU can hold full VRAM while idle. Left out when the GPU has no memory of its own.",
         ["gpu.vram.shared_bytes"] = "System memory the GPU is using because dedicated VRAM is full or not preferred, or because it has no memory of its own (shown in GiB).",
-        ["disk.N.active_percent"] = "Percentage of time physical disk N was busy. Busy is not the same as slow.",
+        ["disk.N.active_percent"] = "Percentage of time physical disk N was busy. On Linux N is the disk's name, such as sda. Busy is not the same as slow.",
         ["disk.N.latency_ms"] = "Average time per read or write on physical disk N.",
+        ["cpu.temperature_celsius"] = "The processor chip's own sensor. Linux only so far.",
+        ["gpu.temperature_celsius"] = "The graphics card's own sensor. Linux only so far.",
         ["secondsAtOrAboveHigh"] = "For percentages: how long the metric stayed at or above 90%.",
-        ["events"] = "Everything SystemTrace collected from the Windows logs during the recording (and, if it ended without stopping, up to an hour after, when a crash is logged at the next boot).",
+        ["events"] = "Everything SystemTrace collected from the system's logs during the recording (and, if it ended without stopping, up to an hour after, when a crash is logged at the next boot).",
         ["programs"] = "Each program's use over the recording, all its processes together, from readings every 5 seconds of the busiest programs. CPU percentages are shares of the whole processor (as Task Manager shows them). Averages count 0 for readings where the program wasn't among the busiest, so small averages are approximate. Memory is the private working set; GPU is the busiest engine type the program used.",
-        ["crash.secondsBeforeDetection"] = "From the last sample until Windows recorded the crash after restarting. The failure itself happened in that gap.",
+        ["crash.secondsBeforeDetection"] = "From the last sample until the system recorded the crash after restarting. The failure itself happened in that gap.",
     };
 }
 
@@ -248,4 +250,8 @@ public sealed record ExportedMemoryModule(string? Slot, string? Type, double? Ca
 
 public sealed record ExportedGpu(string? Name, double? VramGiB, string? Driver);
 
-public sealed record ExportedDisk(int Number, string? Model, double? SizeGiB, IReadOnlyList<string> DriveLetters);
+public sealed record ExportedDisk(int Number, string? Model, double? SizeGiB, IReadOnlyList<string> DriveLetters)
+{
+    /// <summary>What Linux calls it, as in the metric names; null on Windows.</summary>
+    public string? Name { get; init; }
+}

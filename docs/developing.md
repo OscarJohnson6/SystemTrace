@@ -105,7 +105,8 @@ as root can pass where a real user would be refused.
 Containers share one Linux kernel, so failing hardware and kernel crashes need a virtual machine instead.
 
 `systemtrace record --seconds 60` makes such a recording on any machine, without the desktop app. On Linux it covers
-CPU, memory, disks, out-of-memory kills and per-program use; the GPU and temperatures aren't read yet.
+CPU, memory, disks, out-of-memory kills and per-program use, plus the processor's temperature and the graphics card's load on AMD cards and
+the Raspberry Pi. NVIDIA and Intel graphics cards aren't read yet.
 
 The system's log is read with `journalctl` (`src/SystemTrace.Linux/Events`). The lab's `journal` scenario gives it made-up logs:
 a power cut, a proper shutdown, full memory, a failing drive, a crashed program and a failed service.
@@ -121,4 +122,4 @@ ssh pi@raspberrypi.local 'chmod +x ~/systemtrace && ~/systemtrace info'
 ```
 
 Raspberry Pi OS keeps its log in memory and loses it at every restart, so crashes before the last start can't be seen there.
-SystemTrace says so instead of reporting that there were none.
+It also doesn't log it when a program crashes. SystemTrace says both instead of reporting that there were none.
