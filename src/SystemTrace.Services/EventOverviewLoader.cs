@@ -34,7 +34,7 @@ public static class EventOverviewLoader
     /// <summary>Only copies new events into the history. Much cheaper than loading, and often there is nothing new.</summary>
     /// <returns>How many were added, and what was read; null where event collection isn't implemented.</returns>
     public static async Task<(int Added, IReadOnlyList<EventSourceResult> Sources)?> SyncAsync(HistoryStore store, CancellationToken cancellationToken = default) =>
-        PlatformServices.CreateEventLogProvider() is { } provider
+        PlatformServices.Current.Events is { } provider
             ? await HistorySync.SyncAsync(store, provider, cancellationToken)
             : null;
 

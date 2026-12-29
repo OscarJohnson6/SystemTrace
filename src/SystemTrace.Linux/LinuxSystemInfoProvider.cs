@@ -30,7 +30,8 @@ public sealed class LinuxSystemInfoProvider : ISystemInfoProvider
                 RuntimeInformation.OSArchitecture.ToString()),
             new CpuInfo(
                 cpuInfoText is null ? null : ProcParsers.ParseCpuModel(cpuInfoText),
-                Environment.ProcessorCount),
+                // Not Environment.ProcessorCount alone: a CPU limit lowers that, while the load is measured across all of them.
+                cpuInfoText is null ? Environment.ProcessorCount : ProcParsers.CountProcessors(cpuInfoText) ?? Environment.ProcessorCount),
             new MemoryInfo(memInfoText is null ? null : ProcParsers.ParseMemTotalBytes(memInfoText)),
             DateTimeOffset.Now);
     }

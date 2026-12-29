@@ -41,7 +41,7 @@ var atOption = new Option<string>("--at")
 var infoCommand = new Command("info", "Identify this machine: OS, CPU, memory, and hardware model.") { jsonOption };
 infoCommand.SetAction(async (parseResult, cancellationToken) =>
 {
-    var info = await PlatformServices.CreateSystemInfoProvider().GetSystemInfoAsync(cancellationToken);
+    var info = await PlatformServices.Current.SystemInfo.GetSystemInfoAsync(cancellationToken);
     if (parseResult.GetValue(jsonOption))
     {
         JsonOutput.Write(Console.Out, info);
@@ -59,7 +59,7 @@ infoCommand.SetAction(async (parseResult, cancellationToken) =>
 var configCommand = new Command("config", "Snapshot the hardware configuration and save it to the history if it changed.") { jsonOption };
 configCommand.SetAction(async (parseResult, cancellationToken) =>
 {
-    var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+    var snapshot = await PlatformServices.Current.Configuration.GetSnapshotAsync(cancellationToken);
     using var store = History.Open(parseResult.GetValue(historyOption));
     var saved = store.SaveSnapshotIfChanged(snapshot);
 
@@ -334,6 +334,10 @@ var inventoryCommand = new Command("inventory", "List saved scans, or show one a
 };
 inventoryCommand.SetAction((parseResult, _) => ScanCommands.InventoryAsync(
     parseResult.GetValue(inventoryIdArgument), parseResult.GetValue(categoryOption), parseResult.GetValue(inventoryOutputOption), HidesPersonal(parseResult), parseResult.GetValue(historyOption)));
+
+// Left out of the help where the system doesn't have them; typed anyway, they still say why.
+dumpsCommand.Hidden = PlatformServices.Current.CrashDumps is null;
+scanCommand.Hidden = inventoryCommand.Hidden = !DeepScan.IsSupported;
 
 var historyCommand = new Command("history", "Show what the local history database holds.");
 historyCommand.SetAction(parseResult => HistoryCommands.ShowHistory(parseResult.GetValue(historyOption)));

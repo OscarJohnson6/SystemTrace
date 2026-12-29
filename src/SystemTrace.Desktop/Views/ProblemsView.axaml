@@ -59,7 +59,7 @@
                   <Grid ColumnDefinitions="120,2*,1.6*,1.8*,60" Margin="0,0,12,2">
                     <TextBlock Classes="columnHeader" Text="Date" />
                     <TextBlock Grid.Column="1" Classes="columnHeader" Text="What happened" />
-                    <TextBlock Grid.Column="2" Classes="columnHeader" Text="Windows calls it" />
+                    <TextBlock Grid.Column="2" Classes="columnHeader" Text="Logged as" />
                     <TextBlock Grid.Column="3" Classes="columnHeader" Text="Installed in the week before" />
                   </Grid>
                   <ScrollViewer MaxHeight="420">
@@ -86,7 +86,7 @@
                                         </ScrollViewer>
                                       </StackPanel>
                                       <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                                                 Text="The time is when Windows recorded it after restarting; the failure itself happened shortly before." />
+                                                 Text="The time is when it was recorded after restarting; the failure itself happened shortly before." />
                                       <Button Classes="small" Content="Show recorded load before this crash" IsVisible="{Binding HasRecording}"
                                               Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).ShowCrashRecordingCommand}" CommandParameter="{Binding}" />
                                       <Button Classes="small" Content="Mark only this kind of crash..."
@@ -228,7 +228,7 @@
                   <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,8">
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                                Text="{Binding DumpsPending}" IsVisible="{Binding DumpsPending, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    <Button Grid.Column="1" Classes="small" Content="Analyze dumps..." Command="{Binding OpenDumpDialogCommand}" IsEnabled="{Binding !IsBusy}"
+                    <Button Grid.Column="1" Classes="small" Content="Analyze dumps..." IsVisible="{Binding OffersDumpAnalysis}" Command="{Binding OpenDumpDialogCommand}" IsEnabled="{Binding !IsBusy}"
                             ToolTip.Tip="Read each dump's header, and run the Windows debugger's analysis when it's installed." />
                   </Grid>
                 </StackPanel>

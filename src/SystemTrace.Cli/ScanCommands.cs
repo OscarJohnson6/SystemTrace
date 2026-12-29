@@ -13,7 +13,7 @@ internal static class ScanCommands
     {
         if (!DeepScan.IsSupported)
         {
-            await Console.Error.WriteLineAsync("The deep scan is only implemented on Windows so far.");
+            await Console.Error.WriteLineAsync(DeepScan.UnsupportedMessage);
             return 2;
         }
 
@@ -54,7 +54,7 @@ internal static class ScanCommands
         {
             if (entries.Count == 0)
             {
-                Console.WriteLine(DeepScan.IsSupported ? "No scans yet. Run: systemtrace scan" : "No scans. The deep scan is only implemented on Windows so far.");
+                Console.WriteLine(DeepScan.IsSupported ? "No scans yet. Run: systemtrace scan" : $"No scans. {DeepScan.UnsupportedMessage}");
             }
 
             foreach (var entry in entries)

@@ -98,7 +98,7 @@ public sealed partial class DashboardViewModel
     {
         DebuggerInstallNote = "Waiting for the install window to finish...";
         var outcome = await DumpAnalysisService.InstallDebuggerAsync(_historyPath, cancellationToken);
-        if (outcome == SystemTrace.Windows.Dumps.DebuggerInstallOutcome.Installed)
+        if (outcome == DebuggerInstallOutcome.Installed)
         {
             // Show the dialog again with the new debugger found, so the next step is simply Analyze.
             await OpenDumpDialogAsync();
@@ -108,9 +108,9 @@ public sealed partial class DashboardViewModel
 
         DebuggerInstallNote = outcome switch
         {
-            SystemTrace.Windows.Dumps.DebuggerInstallOutcome.OpenedStore =>
+            DebuggerInstallOutcome.OpenedStore =>
                 "winget isn't available on this PC, so WinDbg's Microsoft Store page was opened. Install it there, then open this dialog again.",
-            null => "Dump analysis with WinDbg only works on Windows.",
+            null => DumpAnalysisService.UnsupportedMessage,
             _ => "WinDbg wasn't found after the install window closed. The window showed winget's reason; "
                  + "you can also run the command yourself in a terminal, then open this dialog again.",
         };

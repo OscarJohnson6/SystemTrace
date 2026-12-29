@@ -9,7 +9,7 @@ namespace SystemTrace.Desktop.ViewModels;
 
 public sealed record RefreshOption(string Label, int Seconds);
 
-// Auto refresh: a running recording's graphs, and the lists when Windows logs something SystemTrace collects.
+// Auto refresh: a running recording's graphs, and the lists when the system logs something SystemTrace collects.
 public sealed partial class DashboardViewModel
 {
     private const string AutoRefreshSetting = "ui.refresh_seconds";
@@ -29,7 +29,7 @@ public sealed partial class DashboardViewModel
         [new("Off", 0), new("Every 2 seconds", 2), new("Every 10 seconds", 10), new("Every minute", 60)];
 
     /// <summary>
-    /// Off by default. For the logs this is the shortest time between updates, not a timer: Windows says when there is
+    /// Off by default. For the logs this is the shortest time between updates, not a timer: the system says when there is
     /// something new, so nothing is read again while nothing happens.
     /// </summary>
     [ObservableProperty]
@@ -50,7 +50,7 @@ public sealed partial class DashboardViewModel
             var throttle = new SignalThrottle(
                 () => Dispatcher.UIThread.InvokeAsync(QuietRefreshAsync), settle: TimeSpan.FromSeconds(1), minimumGap: interval);
             _autoRefreshThrottle = throttle;
-            _logWatcher = PlatformServices.WatchEvents(throttle.Signal);
+            _logWatcher = PlatformServices.Current.WatchEvents(throttle.Signal);
             if (_initialized)
             {
                 throttle.Signal(); // Turned on now: catch up with what was logged since the last refresh.

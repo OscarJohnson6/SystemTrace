@@ -20,7 +20,7 @@ var history = Path.Combine(folder.FullName, "history.db");
 
 // Before anything else: from here on nothing in the app reads this computer.
 var pc = new SamplePc();
-PlatformServices.Sample = new SampleSources(pc, pc);
+PlatformServices.Replacement = pc;
 using (var store = HistoryStore.Open(history))
 {
     pc.FillHistory(store);

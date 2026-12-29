@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SystemTrace.Services.Tests" />
+    <InternalsVisibleTo Include="SystemTrace.Desktop.Tests" />
     <InternalsVisibleTo Include="SystemTrace.Screenshots" />
   </ItemGroup>
 

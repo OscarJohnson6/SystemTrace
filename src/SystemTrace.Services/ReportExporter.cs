@@ -48,7 +48,7 @@ public static class ReportExporter
         HistoryStore store, DateTimeOffset? since, DateTimeOffset? until, string path, bool redact, CancellationToken cancellationToken = default)
     {
         var generatedAt = DateTimeOffset.Now;
-        var configurationTask = PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+        var configurationTask = PlatformServices.Current.Configuration.GetSnapshotAsync(cancellationToken);
         if (await EventOverviewLoader.LoadAsync(store, since, until, cancellationToken) is not { } overview)
         {
             return null;

@@ -78,7 +78,7 @@ public sealed partial class DashboardViewModel
         try
         {
             using var store = HistoryStore.Open(historyPath);
-            return Enum.TryParse<AppTab>(store.GetSetting(TabSetting), out var tab) ? tab : AppTab.Dashboard;
+            return Enum.TryParse<AppTab>(store.GetSetting(TabSetting), out var tab) && (tab != AppTab.System || DeepScan.IsSupported) ? tab : AppTab.Dashboard;
         }
 #pragma warning disable CA1031 // A setting that can't be read just means starting on the dashboard.
         catch (Exception)

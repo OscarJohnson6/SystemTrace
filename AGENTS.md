@@ -10,6 +10,7 @@ dotnet run --project src/SystemTrace.Desktop -- --history-db test.db   # the app
 dotnet run --project src/SystemTrace.Cli -- --help                     # the command line
 dotnet test                                                            # every test (Windows)
 ./scripts/lab/run.ps1                                                  # broken-on-purpose Linux containers (needs Docker)
+./scripts/lab/window.ps1                                               # the window on Linux, in your browser (needs Docker)
 ./scripts/publish.ps1                                                  # the shareable zip
 dotnet run --project tools/SystemTrace.Screenshots                     # redraw the README's pictures, from a made-up PC
 ```
@@ -37,7 +38,9 @@ dotnet run --project tools/SystemTrace.Screenshots                     # redraw 
 6. **Every export goes through `ExportFile`**, and what counts as personal is one list,
    `ReportRedactor`. Add a rule there, not in an exporter.
 7. **Migrations are only ever added**, at the end of the list in `HistoryStore`. Never edit an old one.
-8. A crash next to a change is a lead, not proof. Word findings that way.
+8. **Only `PlatformServices` asks which system this is.** What differs per system goes behind `IPlatform`; what one can't do is
+   null there, and hidden or explained.
+9. A crash next to a change is a lead, not proof. Word findings that way.
 
 ## Versions
 

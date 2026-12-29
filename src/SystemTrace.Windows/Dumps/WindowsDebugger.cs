@@ -2,18 +2,9 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32;
+using SystemTrace.Core.Models;
 
 namespace SystemTrace.Windows.Dumps;
-
-/// <summary>A runnable console debugger (cdb.exe) and where it came from.</summary>
-/// <param name="Source">E.g. "WinDbg 1.2611.4001.0 (copied engine)" or "Windows SDK Debugging Tools".</param>
-public sealed record DebuggerLocation(string CdbPath, string Source, string Version);
-
-/// <summary>What could be used to analyze dumps on this PC.</summary>
-/// <param name="Ready">A debugger that can run now.</param>
-/// <param name="WinDbgPackageFolder">An installed WinDbg (Microsoft Store / winget) whose engine could be copied, when none is ready.</param>
-/// <param name="CopySizeBytes">How much copying that engine takes.</param>
-public sealed record DebuggerAvailability(DebuggerLocation? Ready, string? WinDbgPackageFolder, string? WinDbgVersion, long CopySizeBytes);
 
 /// <summary>
 /// Finds and runs Microsoft's console debugger, cdb.exe, the engine behind WinDbg, to run "!analyze -v" on a dump.

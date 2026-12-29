@@ -1,0 +1,76 @@
+using SystemTrace.Core.Interfaces;
+using SystemTrace.Core.Models;
+using SystemTrace.Desktop.ViewModels;
+using SystemTrace.Services;
+using SystemTrace.Storage;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)] // These tests replace the system for the whole process.
+
+namespace SystemTrace.Desktop.Tests;
+
+/// <summary>The window on a system without a deep scan or crash dumps, as Linux is for now: it offers neither.</summary>
+public sealed class LimitedSystemTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("systemtrace-limited-").FullName;
+
+    private string DatabasePath => Path.Combine(_folder, "history.db");
+
+    public LimitedSystemTests() => PlatformServices.Replacement = new LimitedSystem();
+
+    public void Dispose()
+    {
+        PlatformServices.Replacement = null;
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public Task WhatTheSystemCantDoIsNotOffered() => UiThread.RunAsync(async () =>
+    {
+        using (var store = HistoryStore.Open(DatabasePath))
+        {
+            store.SetSetting("ui.tab", nameof(AppTab.System)); // Saved on another system, or by an older version.
+        }
+
+        using var app = new DashboardViewModel(DatabasePath);
+        await app.RefreshCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Updated", app.Status, StringComparison.Ordinal);
+        Assert.False(app.OffersDeepScan);
+        Assert.False(app.OffersDumpAnalysis);
+        Assert.False(app.SystemTab.RunScanCommand.CanExecute(null));
+        Assert.Equal(AppTab.Dashboard, app.CurrentTab);
+        Assert.Equal(["All", "Programs"], app.InstallFilters.Select(f => f.Label));
+        Assert.DoesNotContain("deep scan", app.InstallsHint + app.VerdictDetail, StringComparison.OrdinalIgnoreCase);
+    });
+
+    private sealed class LimitedSystem : IPlatform, ISystemInfoProvider, IConfigurationProvider, IEventLogProvider
+    {
+        public string Name => "Limited";
+        public string CatalogVersion => "limited";
+        public ISystemInfoProvider SystemInfo => this;
+        public IConfigurationProvider Configuration => this;
+        public IEventLogProvider Events => this;
+        public IInventoryProvider? Inventory => null;
+        public ICrashDumps? CrashDumps => null;
+        public IReadOnlyList<ChangeType> LoggedChanges => [ChangeType.ProgramInstalled];
+        public string? LoggedChangesNote => null;
+        public (string Folder, string ShortName) UserFolder => (string.Empty, "~");
+        public IMetricSource? CreateMetricSource() => null;
+        public IProcessSource? CreateProcessSource() => null;
+        public IDisposable? WatchEvents(Action onEvent) => null;
+        public string? StorageRedirectionNotice(string databasePath) => null;
+
+        public void StopTaskbarFlash(nint window)
+        {
+        }
+
+        public Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default) => Task.FromResult(new SystemInfo(
+            "sample", null, new OperatingSystemInfo("Limited", null, null, "1", "X64"), new CpuInfo(null, 4), new MemoryInfo(null), DateTimeOffset.Now));
+
+        public async Task<ConfigurationSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default) =>
+            new(await GetSystemInfoAsync(cancellationToken), null, [], []);
+
+        public Task<EventCollectionResult> CollectAsync(DateTimeOffset? since, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new EventCollectionResult(since, [], [new EventSourceResult("System", EventSourceStatus.Read, 0, null)]));
+    }
+}

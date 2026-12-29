@@ -1,21 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using SystemTrace.Core.Models;
 
 namespace SystemTrace.Windows.Dumps;
-
-/// <summary>How a request to install WinDbg ended.</summary>
-public enum DebuggerInstallOutcome
-{
-    /// <summary>winget ran and reported success.</summary>
-    Installed,
-
-    /// <summary>winget ran but reported a failure, or the window was closed before it finished.</summary>
-    Failed,
-
-    /// <summary>winget isn't available, so the Microsoft Store page was opened instead.</summary>
-    OpenedStore,
-}
 
 /// <summary>
 /// Installs WinDbg, Microsoft's debugger, on request. SystemTrace doesn't ship it (it's about 100 MB and most people

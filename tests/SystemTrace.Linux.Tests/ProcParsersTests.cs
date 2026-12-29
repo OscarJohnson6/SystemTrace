@@ -101,4 +101,11 @@ public class ProcParsersTests
     {
         Assert.Equal(expected, ProcParsers.CleanDeviceTreeString(raw));
     }
+
+    [Fact]
+    public void ProcessorsAreCounted()
+    {
+        Assert.Equal(2, ProcParsers.CountProcessors("processor\t: 0\nmodel name\t: Sample\n\nprocessor\t: 1\nmodel name\t: Sample\n"));
+        Assert.Null(ProcParsers.CountProcessors("Model\t: Sample board\n"));
+    }
 }

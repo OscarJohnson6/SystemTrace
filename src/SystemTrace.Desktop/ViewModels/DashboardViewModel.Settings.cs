@@ -29,7 +29,7 @@ public sealed partial class DashboardViewModel
     /// <summary>"Version 1.4.0 (7c0dc1b)": the commit tells two builds of the same version apart.</summary>
     public string VersionText { get; } = ReadVersion();
 
-    public IReadOnlyList<string> ThemeOptions { get; } = ["Same as Windows", "Light", "Dark"];
+    public IReadOnlyList<string> ThemeOptions { get; } = ["Same as the system", "Light", "Dark"];
 
     /// <summary>Index in <see cref="ThemeOptions"/>. The App class applies it, because colours are the view's business.</summary>
     [ObservableProperty]

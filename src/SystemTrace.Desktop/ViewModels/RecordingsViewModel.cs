@@ -66,13 +66,13 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     private Recorder? RecorderForThisPc(IProgress<RecorderStatus> progress)
     {
-        if (PlatformServices.CreateMetricSource() is not { } probe)
+        if (PlatformServices.Current.CreateMetricSource() is not { } probe)
         {
             return null;
         }
 
         probe.Dispose();
-        return new Recorder(historyPath, () => PlatformServices.CreateMetricSource()!, progress, createProcessSource: PlatformServices.CreateProcessSource);
+        return new Recorder(historyPath, () => PlatformServices.Current.CreateMetricSource()!, progress, createProcessSource: PlatformServices.Current.CreateProcessSource);
     }
 
     // ---- Live recording ----

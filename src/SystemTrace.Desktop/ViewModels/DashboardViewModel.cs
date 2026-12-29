@@ -129,6 +129,11 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
     public partial bool HasCrashDumps { get; set; }
 
     /// <summary>The "Crash dumps and tests" card only appears when there's something to list.</summary>
+    /// <summary>What this system can't do isn't offered.</summary>
+    public bool OffersDeepScan { get; } = DeepScan.IsSupported;
+
+    public bool OffersDumpAnalysis { get; } = PlatformServices.Current.CrashDumps is not null;
+
     public bool HasDumpsOrTests => HasCrashDumps || HasHardwareTests;
 
     /// <summary>Closed unless the user opens it: most people never need the files. Remembered in the history database's settings.</summary>
@@ -238,12 +243,12 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
             var (overview, snapshot, notes, recorded, dumpsExpanded, review, hasDebugger) = await Task.Run(
                 async () =>
                 {
-                    StorageNotice ??= PlatformServices.StorageRedirectionNotice(_historyPath) ?? string.Empty;
+                    StorageNotice ??= PlatformServices.Current.StorageRedirectionNotice(_historyPath) ?? string.Empty;
                     using var store = HistoryStore.Open(_historyPath);
                     var overview = await EventOverviewLoader.LoadAsync(store, since, until, cancellationToken);
-                    var snapshot = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+                    var snapshot = await PlatformServices.Current.Configuration.GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
-                    _dumpFiles = PlatformServices.ListCrashDumps() ?? [];
+                    _dumpFiles = PlatformServices.Current.CrashDumps?.List() ?? [];
                     _dumpAnalyses = store.GetDumpAnalyses().ToDictionary(a => a.FileName, StringComparer.OrdinalIgnoreCase);
                     return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview), store.GetSetting(DumpsExpandedSetting) == "1",
                         overview is null ? null : ProblemLoader.Load(store, overview, snapshot),

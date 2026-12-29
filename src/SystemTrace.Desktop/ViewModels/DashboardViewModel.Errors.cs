@@ -65,7 +65,7 @@ public sealed partial class DashboardViewModel
                 var newest = g.MaxBy(e => e.Timestamp)!;
                 return (Last: times[0], times.Count, Item: new ErrorItem(
                     PlainText.Event(newest.Kind, newest.EventId, newest.Subject),
-                    newest.Message ?? "Windows' message text couldn't be read.",
+                    newest.Message ?? "The message text couldn't be read.",
                     PlainText.Source(ShortProvider(newest.Provider), newest.EventId),
                     times.Count == 1 ? ProblemBuilder.Day(times[0]) : string.Create(CultureInfo.InvariantCulture, $"{ProblemBuilder.Day(times[0])}, {times.Count:N0} times"),
                     $"Last on {ProblemBuilder.Day(times[0])}",

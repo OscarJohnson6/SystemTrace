@@ -111,6 +111,16 @@ the Raspberry Pi. NVIDIA and Intel graphics cards aren't read yet.
 The system's log is read with `journalctl` (`src/SystemTrace.Linux/Events`). The lab's `journal` scenario gives it made-up logs:
 a power cut, a proper shutdown, full memory, a failing drive, a crashed program and a failed service.
 
+## The window on Linux, in your browser
+
+```powershell
+./scripts/lab/window.ps1
+```
+
+Builds the desktop app for Linux and runs it in a container with a made-up system log. Open the address it prints to
+click around in it; `./scripts/lab/window.ps1 -Stop` removes it. It shows how the window looks and behaves, not how it
+does on a real desktop such as GNOME or KDE, and the hardware it lists is Docker's virtual machine.
+
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 
 Publish a self-contained single file on your development machine; the Pi does not need .NET installed.

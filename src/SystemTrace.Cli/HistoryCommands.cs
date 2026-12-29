@@ -249,7 +249,7 @@ internal static class HistoryCommands
         using var store = History.Open(historyPath);
         var events = store.GetEvents();
         TextFormat.Field(Console.Out, "Database", store.DatabasePath);
-        if (PlatformServices.StorageRedirectionNotice(store.DatabasePath) is { } notice)
+        if (PlatformServices.Current.StorageRedirectionNotice(store.DatabasePath) is { } notice)
         {
             Console.WriteLine($"  NOTE: {notice}");
         }
@@ -299,7 +299,7 @@ internal static class HistoryCommands
 
     private static async Task SyncIfPossibleAsync(HistoryStore store, CancellationToken cancellationToken)
     {
-        if (PlatformServices.CreateEventLogProvider() is { } provider)
+        if (PlatformServices.Current.Events is { } provider)
         {
             await HistorySync.SyncAsync(store, provider, cancellationToken);
         }

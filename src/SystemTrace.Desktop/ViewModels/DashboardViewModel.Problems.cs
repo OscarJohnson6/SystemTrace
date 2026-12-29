@@ -66,10 +66,10 @@ public sealed partial class DashboardViewModel
         };
         VerdictDetail = count > 0
             ? $"Most important: {review.Problems[0].Title}."
-            : $"No crashes left to look at {WindowDescription(overview)}. A recording or deep scan can find things the logs miss.";
+            : $"No crashes left to look at {WindowDescription(overview)}. {(OffersDeepScan ? "A recording or deep scan" : "A recording")} can find things the logs miss.";
         if (unread.Count > 0)
         {
-            VerdictDetail += $" Not every Windows log could be read: {string.Join(", ", unread)}.";
+            VerdictDetail += $" Not every log could be read: {string.Join(", ", unread)}.";
         }
 
         HasProblems = count > 0;
@@ -82,7 +82,7 @@ public sealed partial class DashboardViewModel
             review,
             Verdict,
             count > 1 ? $"{Summary} Most important first." : Summary,
-            $"Logs checked {DateTimeOffset.Now.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture)}. Last recording: {When(review.LastRecording)}. Last deep scan: {When(review.LastDeepScan)}.",
+            $"Logs checked {DateTimeOffset.Now.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture)}. Last recording: {When(review.LastRecording)}.{(OffersDeepScan ? $" Last deep scan: {When(review.LastDeepScan)}." : string.Empty)}",
             HasCrashDumps,
             crash => ToCrashRowItem(crash, findings[crash.Key]));
     }

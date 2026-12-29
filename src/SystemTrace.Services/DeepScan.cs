@@ -1,17 +1,12 @@
-using System.Runtime.Versioning;
 using SystemTrace.Core.Analysis;
 using SystemTrace.Core.Models;
 using SystemTrace.Storage;
-using SystemTrace.Windows.Inventory;
 
 namespace SystemTrace.Services;
 
 /// <param name="AnalyzeDumps">Also copy and analyze new crash dumps (asks for administrator permission if there are new ones).</param>
 /// <param name="UseSymbolServer">Let the debugger download Windows symbols from Microsoft.</param>
 public sealed record DeepScanOptions(bool AnalyzeDumps, bool UseSymbolServer);
-
-/// <summary>Progress of the inventory part: what it's reading, and parts done of parts total.</summary>
-public sealed record InventoryProgress(string Step, int Done, int Total);
 
 /// <param name="Saved">The new scan's id and time.</param>
 /// <param name="Previous">The scan before it, if any, which <paramref name="Differences"/> compares against.</param>
@@ -39,7 +34,10 @@ public sealed record InventoryComparison(SnapshotEntry Entry, InventorySnapshot 
 /// </summary>
 public static class DeepScan
 {
-    public static bool IsSupported => OperatingSystem.IsWindows();
+    public static bool IsSupported => PlatformServices.Current.Inventory is not null;
+
+    /// <summary>For a system without one, wherever the command line needs to say so.</summary>
+    public static string UnsupportedMessage => $"The deep scan isn't available on {PlatformServices.Current.Name} yet.";
 
     public static async Task<DeepScanResult> RunAsync(
         string historyPath,
@@ -48,27 +46,17 @@ public static class DeepScan
         IProgress<DumpAnalysisProgress>? dumpProgress,
         CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsWindows())
+        var platform = PlatformServices.Current;
+        if (platform.Inventory is not { } provider)
         {
-            throw new PlatformNotSupportedException("The deep scan is only implemented on Windows so far.");
+            throw new PlatformNotSupportedException(UnsupportedMessage);
         }
 
-        return await RunOnWindowsAsync(historyPath, options, inventoryProgress, dumpProgress, cancellationToken);
-    }
+        var system = (await platform.SystemInfo.GetSystemInfoAsync(cancellationToken)).OperatingSystem;
+        var systemVersion = $"{system.Name} {system.Version}".Trim();
 
-    [SupportedOSPlatform("windows")]
-    private static async Task<DeepScanResult> RunOnWindowsAsync(
-        string historyPath,
-        DeepScanOptions options,
-        IProgress<InventoryProgress>? inventoryProgress,
-        IProgress<DumpAnalysisProgress>? dumpProgress,
-        CancellationToken cancellationToken)
-    {
-        var windows = await PlatformServices.CreateSystemInfoProvider().GetSystemInfoAsync(cancellationToken);
-        var windowsVersion = $"{windows.OperatingSystem.Name} {windows.OperatingSystem.Version}".Trim();
-
-        var inventoryTask = Task.Run(() => CollectInventory(windowsVersion, inventoryProgress, cancellationToken), cancellationToken);
-        var dumpTask = options.AnalyzeDumps
+        var inventoryTask = Task.Run(() => provider.Collect(systemVersion, inventoryProgress, cancellationToken), cancellationToken);
+        var dumpTask = options.AnalyzeDumps && platform.CrashDumps is not null
             ? Task.Run(
                 () => DumpsOrProblemAsync(async () =>
                 {
@@ -127,18 +115,5 @@ public static class DeepScan
         // Windows updates were collected by early scans only; comparing them with later scans would show them all removed.
         var skip = snapshot.Unreadable.Concat(previous.Unreadable).Append(InventoryCategory.WindowsUpdate).ToHashSet();
         return new InventoryComparison(entries[index], snapshot, previousEntry, InventoryDiff.Compare(previous, snapshot, skip)) { UpdateCount = store.GetUpdateCounts(id) };
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static InventorySnapshot CollectInventory(string windowsVersion, IProgress<InventoryProgress>? progress, CancellationToken cancellationToken) =>
-        WindowsInventoryProvider.Collect(
-            windowsVersion,
-            progress is null ? null : new SyncProgress<(string Step, int Done, int Total)>(p => progress.Report(new InventoryProgress(p.Step, p.Done, p.Total))),
-            cancellationToken);
-
-    // Forwards reports straight through: the outer IProgress already marshals to whichever thread it belongs to.
-    private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
-    {
-        public void Report(T value) => report(value);
     }
 }

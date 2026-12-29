@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
         base.OnOpened(e);
         if (TryGetPlatformHandle() is { } handle)
         {
-            Dispatcher.UIThread.Post(() => PlatformServices.StopTaskbarFlash(handle.Handle), DispatcherPriority.Background);
+            Dispatcher.UIThread.Post(() => PlatformServices.Current.StopTaskbarFlash(handle.Handle), DispatcherPriority.Background);
         }
     }
 

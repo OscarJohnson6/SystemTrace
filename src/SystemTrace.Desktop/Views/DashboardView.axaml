@@ -23,7 +23,7 @@
               <TextBlock Classes="muted" FontSize="12" Text="{Binding LastRecordingText}" />
             </StackPanel>
           </Button>
-          <Button Command="{Binding OpenDeepScanCommand}" AutomationProperties.Name="Run a deep scan">
+          <Button Command="{Binding OpenDeepScanCommand}" IsVisible="{Binding OffersDeepScan}" AutomationProperties.Name="Run a deep scan">
             <StackPanel>
               <TextBlock Text="Run a deep scan..." />
               <TextBlock Classes="muted" FontSize="12" Text="{Binding LastScanText}" />
@@ -106,7 +106,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
 
-              <Grid ColumnDefinitions="122,2.2*,120,1.4*,1.7*" Margin="8,4,8,0">
+              <Grid ColumnDefinitions="136,2.2*,120,1.4*,1.7*" Margin="8,4,8,0">
                 <Button Classes="text" Command="{Binding SortInstallsByDateCommand}">
                   <TextBlock Classes="columnHeader" Text="{Binding DateHeader}" />
                 </Button>
@@ -131,7 +131,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:InstallRow">
                     <Border Classes="row" Classes.marked="{Binding IsMarked}">
-                      <Grid ColumnDefinitions="122,2.2*,120,1.4*,1.7*">
+                      <Grid ColumnDefinitions="136,2.2*,120,1.4*,1.7*">
                         <Button Classes="text" ToolTip.Tip="Show what else happened then"
                                 Command="{Binding $parent[ItemsControl].((vm:DashboardViewModel)DataContext).SelectInstallDayCommand}" CommandParameter="{Binding}">
                           <TextBlock Classes="muted" Text="{Binding When}" />
@@ -171,7 +171,7 @@
               <TextBlock Classes="muted" FontSize="12" Text="{Binding InstallsNote}" TextWrapping="Wrap"
                          IsVisible="{Binding InstallsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                         Text="Only what Windows logs is listed, so some programs are missing; a deep scan lists all of them. Something installed shortly before a crash is a clue, not proof." />
+                         Text="{Binding InstallsHint}" />
             </StackPanel>
           </Border>
         </StackPanel>

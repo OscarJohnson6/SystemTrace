@@ -6,10 +6,12 @@ namespace SystemTrace.Services;
 /// </summary>
 public static class DisplayPath
 {
-    /// <summary>C:\Users\name\AppData\Local\SystemTrace\history.db → %LOCALAPPDATA%\SystemTrace\history.db, which File Explorer also opens.</summary>
-    public static string Shorten(string path) => OperatingSystem.IsWindows()
-        ? Shorten(path, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LOCALAPPDATA%")
-        : Shorten(path, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~");
+    /// <summary>C:\Users\name\AppData\Local\SystemTrace\history.db → %LOCALAPPDATA%\SystemTrace\history.db; on Linux ~/...</summary>
+    public static string Shorten(string path)
+    {
+        var (folder, shortName) = PlatformServices.Current.UserFolder;
+        return Shorten(path, folder, shortName);
+    }
 
     internal static string Shorten(string path, string folder, string shortName) =>
         folder.Length > 0

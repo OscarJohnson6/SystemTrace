@@ -1,0 +1,15 @@
+# A Linux desktop on a screen that exists only in memory, shown in the browser. Built and started by window.ps1.
+FROM mcr.microsoft.com/dotnet/runtime:10.0
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      xvfb openbox x11vnc novnc websockify imagemagick xdotool fonts-dejavu-core libice6 libsm6 libfontconfig1 \
+      stress-ng systemd systemd-journal-remote && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 5001 lab && mkdir /data /out && chown lab /data /out
+RUN echo 0123456789abcdef0123456789abcdef > /etc/machine-id \
+ && mkdir -p /var/log/journal/0123456789abcdef0123456789abcdef && chown -R lab /var/log/journal \
+ && rm -f /var/log/dpkg.log && touch /var/log/dpkg.log && chown lab /var/log/dpkg.log
+COPY app /app
+COPY scenario.sh /scenario.sh
+USER lab
+WORKDIR /home/lab
+ENV DISPLAY=:1
+ENTRYPOINT ["bash", "/scenario.sh"]

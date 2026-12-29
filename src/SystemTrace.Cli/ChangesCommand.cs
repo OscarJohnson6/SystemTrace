@@ -71,9 +71,9 @@ internal static class ChangesCommand
         }
 
         Console.WriteLine();
-        if (OperatingSystem.IsWindows())
+        if (PlatformServices.Current.LoggedChangesNote is { } note)
         {
-            Console.WriteLine("Programs installed without Windows Installer don't appear here; their drivers and services do.");
+            Console.WriteLine(note);
         }
 
         Console.WriteLine("Compare stability before and after a change: systemtrace compare <date>");

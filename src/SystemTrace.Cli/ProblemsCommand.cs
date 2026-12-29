@@ -15,7 +15,7 @@ internal static class ProblemsCommand
             return 2;
         }
 
-        var hardware = await PlatformServices.CreateConfigurationProvider().GetSnapshotAsync(cancellationToken);
+        var hardware = await PlatformServices.Current.Configuration.GetSnapshotAsync(cancellationToken);
         var review = ProblemLoader.Load(store, overview, hardware);
         var period = since is { } s ? $"since {TextFormat.DateTime(s)}" : "in all history";
 

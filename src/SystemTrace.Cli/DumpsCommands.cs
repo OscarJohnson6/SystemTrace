@@ -15,7 +15,7 @@ internal static class DumpsCommands
         using var store = History.Open(historyPath);
         var events = store.GetEvents();
         var crashes = EventAnalyzer.Analyze(events).Crashes;
-        var onDisk = PlatformServices.ListCrashDumps();
+        var onDisk = PlatformServices.Current.CrashDumps?.List();
         var entries = DumpMatching.Match(crashes, onDisk ?? []);
         var analyses = store.GetDumpAnalyses().ToDictionary(a => a.FileName, StringComparer.OrdinalIgnoreCase);
 
@@ -70,7 +70,7 @@ internal static class DumpsCommands
         var status = DumpAnalysisService.GetStatus(store);
         if (!status.Supported)
         {
-            await Console.Error.WriteLineAsync("Crash dump analysis is only implemented on Windows.");
+            await Console.Error.WriteLineAsync(DumpAnalysisService.UnsupportedMessage);
             return 2;
         }
 

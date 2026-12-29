@@ -21,14 +21,22 @@ public sealed partial class DashboardViewModel
     /// <summary>The rows shown: filtered, sorted, and only the first page until more are asked for.</summary>
     public ObservableCollection<InstallRow> Installs { get; } = [];
 
-    public IReadOnlyList<InstallFilter> InstallFilters { get; } =
-    [
+    public IReadOnlyList<InstallFilter> InstallFilters { get; } = new List<InstallFilter>
+    {
         new("All", null) { IsSelected = true },
         new("Windows updates", [ChangeType.WindowsUpdate]),
         new("Drivers", [ChangeType.DriverUpdate, ChangeType.DriverInstalled]),
         new("Programs", [ChangeType.ProgramInstalled, ChangeType.ProgramRemoved]),
         new("Services", [ChangeType.ServiceInstalled]),
-    ];
+    }.Where(f => f.Types is null || f.Types.Intersect(PlatformServices.Current.LoggedChanges).Any()).ToList();
+
+    /// <summary>Under the list: what the logs leave out, and how to read it.</summary>
+    public string InstallsHint { get; } = string.Join(' ', new[]
+    {
+        PlatformServices.Current.LoggedChangesNote,
+        DeepScan.IsSupported ? "A deep scan lists everything." : null,
+        "Something installed shortly before a crash is a clue, not proof.",
+    }.Where(t => t is not null));
 
     /// <summary>Include Defender definition updates and Store app updates, which are hidden by default.</summary>
     [ObservableProperty]

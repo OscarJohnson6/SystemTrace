@@ -26,7 +26,7 @@ internal static class RecordCommand
             return 2;
         }
 
-        if (PlatformServices.CreateMetricSource() is not { } probe)
+        if (PlatformServices.Current.CreateMetricSource() is not { } probe)
         {
             await Console.Error.WriteLineAsync("Live recording isn't supported on this system.");
             return 1;
@@ -36,7 +36,7 @@ internal static class RecordCommand
         var path = historyPath ?? HistoryStore.DefaultPath;
         var status = new LatestStatus();
         using var recorder = new Recorder(
-            path, () => PlatformServices.CreateMetricSource()!, status, createProcessSource: PlatformServices.CreateProcessSource);
+            path, () => PlatformServices.Current.CreateMetricSource()!, status, createProcessSource: PlatformServices.Current.CreateProcessSource);
 
         Console.WriteLine($"Recording to {Path.GetFullPath(path)}. "
             + (seconds is null ? "Press Ctrl+C to stop." : $"Stops after {seconds} s, or on Ctrl+C."));

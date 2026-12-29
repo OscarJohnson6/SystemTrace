@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Management;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
+using SystemTrace.Core.Interfaces;
 using SystemTrace.Core.Models;
 
 namespace SystemTrace.Windows.Inventory;
@@ -14,9 +15,9 @@ namespace SystemTrace.Windows.Inventory;
 /// fails is reported in the snapshot's problems instead of stopping the scan.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public static class WindowsInventoryProvider
+public sealed class WindowsInventoryProvider : IInventoryProvider
 {
-    public static readonly IReadOnlyList<(InventoryCategory Category, string Description)> Parts =
+    private static readonly IReadOnlyList<(InventoryCategory Category, string Description)> Parts =
     [
         (InventoryCategory.Driver, "drivers and their file versions"),
         (InventoryCategory.Service, "services"),
@@ -24,8 +25,7 @@ public static class WindowsInventoryProvider
         (InventoryCategory.Startup, "startup entries"),
     ];
 
-    /// <param name="progress">Reports (what it's reading, parts done, parts total).</param>
-    public static InventorySnapshot Collect(string? windowsVersion, IProgress<(string Step, int Done, int Total)>? progress, CancellationToken cancellationToken)
+    public InventorySnapshot Collect(string? systemVersion, IProgress<InventoryProgress>? progress, CancellationToken cancellationToken)
     {
         var items = new List<InventoryItem>();
         var problems = new List<string>();
@@ -34,7 +34,7 @@ public static class WindowsInventoryProvider
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (category, description) = Parts[i];
-            progress?.Report(($"Reading {description} ({i + 1} of {Parts.Count})", i, Parts.Count));
+            progress?.Report(new($"Reading {description} ({i + 1} of {Parts.Count})", i, Parts.Count));
             try
             {
                 items.AddRange(category switch
@@ -52,8 +52,8 @@ public static class WindowsInventoryProvider
             }
         }
 
-        progress?.Report(("Inventory collected", Parts.Count, Parts.Count));
-        return new InventorySnapshot(DateTimeOffset.Now, windowsVersion, items, problems) { Unreadable = unreadable };
+        progress?.Report(new("Inventory collected", Parts.Count, Parts.Count));
+        return new InventorySnapshot(DateTimeOffset.Now, systemVersion, items, problems) { Unreadable = unreadable };
     }
 
     private static List<InventoryItem> ReadDrivers() =>

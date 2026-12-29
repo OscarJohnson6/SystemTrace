@@ -40,6 +40,10 @@ internal static class ProcParsers
         return result;
     }
 
+    /// <summary>Logical processors listed in /proc/cpuinfo; null if it lists none.</summary>
+    public static int? CountProcessors(string contents) =>
+        contents.Split('\n').Count(l => l.StartsWith("processor", StringComparison.Ordinal)) is > 0 and var count ? count : null;
+
     /// <summary>
     /// Returns the x86 "model name" from /proc/cpuinfo. ARM kernels give ID numbers instead, which lscpu turns into
     /// names; the Raspberry Pi's 64-bit cores are named here the same way, and any other ARM core stays null.

@@ -9,7 +9,7 @@ namespace SystemTrace.Screenshots;
 /// A PC that doesn't exist, with a believable problem: the graphics driver was updated, and crashes followed.
 /// Makers and programs are invented, so nothing here describes a real computer or blames a real product.
 /// </summary>
-internal sealed class SamplePc : IEventLogProvider, IConfigurationProvider
+internal sealed partial class SamplePc : IEventLogProvider, IConfigurationProvider
 {
     private const string GraphicsMaker = "Fabrikam";
     private static readonly string[] Logs = ["System", "Application"];

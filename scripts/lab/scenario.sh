@@ -51,6 +51,14 @@ case "$1" in
     echo "== no log"; /app/systemtrace --history-db /data/third.db problems
     exit ;;
 
+  window) # The desktop app, for window.ps1. Close the window and it opens again; the container keeps running.
+    made_up_log | /usr/lib/systemd/systemd-journal-remote -o /var/log/journal/0123456789abcdef0123456789abcdef/system.journal - 2>&1
+    echo "$(date -d '-100000 seconds' '+%F %T') upgrade linux-image-demo:amd64 6.11 6.12" > /var/log/dpkg.log
+    Xvfb :1 -screen 0 1440x900x24 -nolisten tcp &
+    sleep 1; openbox & x11vnc -display :1 -forever -shared -nopw -localhost -quiet > /dev/null 2>&1 &
+    websockify --web /usr/share/novnc 6080 localhost:5900 > /dev/null 2>&1 &
+    while true; do /app/SystemTrace --history-db /data/history.db; echo "The app closed (exit code $?)."; sleep 2; done ;;
+
   calm)   # Nothing wrong. Whatever the other scenarios report has to be absent here.
     $st record --seconds 14 ;;
 

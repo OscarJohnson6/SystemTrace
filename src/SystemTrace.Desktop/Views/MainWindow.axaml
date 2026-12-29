@@ -257,7 +257,7 @@
       </TabItem>
 
       <!-- System: the deep scan (inventory plus crash dump analysis, side by side) and the archive of past scans. -->
-      <TabItem Header="System">
+      <TabItem Header="System" IsVisible="{Binding OffersDeepScan}">
         <Grid ColumnDefinitions="340,16,*" DataContext="{Binding SystemTab}" x:DataType="vm:SystemViewModel">
           <DockPanel>
             <Border DockPanel.Dock="Top" Classes="card" Margin="0,0,0,16">
@@ -420,7 +420,7 @@
             <ComboBox Grid.Column="1" MinWidth="170" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding ThemeIndex}"
                       AutomationProperties.Name="Theme" />
           </Grid>
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding OffersDumpAnalysis}">
             <StackPanel>
               <TextBlock FontWeight="SemiBold" Text="Crash files on the dashboard" />
               <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -433,7 +433,7 @@
             <StackPanel>
               <TextBlock FontWeight="SemiBold" Text="Auto refresh" />
               <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="Redraws the graphs of a running recording, and updates the lists when Windows logs something new." />
+                         Text="Redraws the graphs of a running recording, and updates the lists when the system logs something new." />
             </StackPanel>
             <ComboBox Grid.Column="1" MinWidth="170" Margin="12,0,0,0" ItemsSource="{Binding RefreshOptions}" SelectedItem="{Binding SelectedRefresh}"
                       VerticalAlignment="Center" AutomationProperties.Name="Auto refresh" DisplayMemberBinding="{Binding Label, x:DataType=vm:RefreshOption}" />
@@ -468,7 +468,7 @@
           <StackPanel Spacing="4">
             <TextBlock FontWeight="SemiBold" Text="Delete all SystemTrace data" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Closes SystemTrace and permanently deletes its history (every collected event, recording, scan, note and resolution), its copies of crash dumps, and the debugger and symbol files it stored. This can't be undone. Events still in the Windows logs can be collected again; recordings can't." />
+                       Text="Closes SystemTrace and permanently deletes its history (every collected event, recording, scan, note and resolution), its copies of crash dumps, and the debugger and symbol files it stored. This can't be undone. Events still in the system's logs can be collected again; recordings can't." />
             <SelectableTextBlock Classes="mono muted" FontSize="12" Text="{Binding DataToDelete}" TextWrapping="Wrap" />
             <Button Content="Close and delete all data" Command="{Binding DeleteAllDataCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                     Foreground="{DynamicResource CriticalBrush}" />
