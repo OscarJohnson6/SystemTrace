@@ -60,7 +60,7 @@ var configCommand = new Command("config", "Snapshot the hardware configuration a
 configCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     var snapshot = await PlatformServices.Current.Configuration.GetSnapshotAsync(cancellationToken);
-    using var store = History.Open(parseResult.GetValue(historyOption));
+    using var store = History.OpenToUpdate(parseResult.GetValue(historyOption));
     var saved = store.SaveSnapshotIfChanged(snapshot);
 
     if (parseResult.GetValue(jsonOption))
@@ -73,7 +73,9 @@ configCommand.SetAction(async (parseResult, cancellationToken) =>
     }
 
     // Status goes to stderr so --json output stays valid JSON.
-    await Console.Error.WriteLineAsync(saved is null
+    await Console.Error.WriteLineAsync(store.NotSavedNotice is not null
+        ? "The configuration was not saved."
+        : saved is null
         ? "Configuration unchanged since the last saved snapshot."
         : $"Saved configuration snapshot #{saved.Id} (first snapshot, or the configuration changed).");
     return 0;

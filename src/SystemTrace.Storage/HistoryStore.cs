@@ -245,15 +245,115 @@ public sealed class HistoryStore : IDisposable
         {
             return OpenCore(fullPath);
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or SqliteException { SqliteErrorCode: CannotOpen or ReadOnly })
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SqliteException { SqliteErrorCode: CannotOpen or ReadOnly or IoError })
         {
-            throw new IOException($"Can't open the history database {fullPath}. Check that you're allowed to write to that folder.", ex);
+            throw new IOException($"Can't open the history database {fullPath}. Check that you're allowed to write to that folder, and that its drive isn't read-only or failing.", ex);
         }
     }
 
     // SQLite's result codes: https://www.sqlite.org/rescode.html
     private const int ReadOnly = 8;
+    private const int IoError = 10;
+    private const int Full = 13;
     private const int CannotOpen = 14;
+
+    /// <summary>
+    /// Set when this is a copy in memory because the real history can't be saved to: says so, in words for the user.
+    /// Everything works on the copy, and is gone when it's closed. Never report something as saved then.
+    /// </summary>
+    public string? NotSavedNotice { get; private init; }
+
+    /// <summary>For showing what's stored, also when it can't be written to: then it's a copy in memory.</summary>
+    /// <exception cref="IOException">It can't be read either.</exception>
+    public static HistoryStore OpenForReading(string path)
+    {
+        try
+        {
+            return Open(path);
+        }
+        catch (IOException)
+        {
+            return OpenCopy(Path.GetFullPath(path));
+        }
+    }
+
+    /// <summary>
+    /// For adding what's new and showing the result. A drive that just failed can let a file be opened for writing and
+    /// refuse every write, so this tries a real one. If that fails, the new information goes into a copy in memory: the
+    /// moment the drive fails is when it's needed most.
+    /// </summary>
+    /// <exception cref="IOException">It can't be read either.</exception>
+    public static HistoryStore OpenToUpdate(string path)
+    {
+        var store = OpenForReading(path);
+        if (store.NotSavedNotice is not null)
+        {
+            return store;
+        }
+
+        try
+        {
+            store.SetSetting("last_opened", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            return store;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is ReadOnly or IoError or Full or CannotOpen)
+        {
+            store.Dispose();
+            return OpenCopy(store.DatabasePath);
+        }
+        catch
+        {
+            store.Dispose();
+            throw;
+        }
+    }
+
+    private static HistoryStore OpenCopy(string fullPath)
+    {
+        var memory = new SqliteConnection("Data Source=:memory:");
+        try
+        {
+            memory.Open();
+            if (File.Exists(fullPath))
+            {
+                try
+                {
+                    CopyTo(memory, fullPath);
+                }
+                catch (SqliteException)
+                {
+                    // Reading normally still needs a small file next to the database. "immutable" doesn't, but leaves out
+                    // what was saved last, if that hasn't been moved into the main file yet.
+                    CopyTo(memory, new Uri(fullPath).AbsoluteUri + "?immutable=1");
+                }
+            }
+
+            var store = new HistoryStore(memory, fullPath)
+            {
+                NotSavedNotice = $"Nothing can be saved to {fullPath}: its drive may be full, read-only or failing, or you're not allowed to write there."
+                    + " What's shown is up to date, but new information is lost when SystemTrace closes. To keep it, export it to another drive.",
+            };
+            store.Migrate();
+            return store;
+        }
+        catch (SqliteException ex)
+        {
+            memory.Dispose();
+            throw new IOException($"Can't read the history database {fullPath}: {ex.Message}", ex);
+        }
+        catch
+        {
+            memory.Dispose();
+            throw;
+        }
+    }
+
+    private static void CopyTo(SqliteConnection memory, string source)
+    {
+        using var stored = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        stored.Open();
+        stored.BackupDatabase(memory);
+    }
 
     private static HistoryStore OpenCore(string fullPath)
     {
@@ -264,6 +364,12 @@ public sealed class HistoryStore : IDisposable
         try
         {
             connection.Open();
+
+            // SQLite quietly opens a file it may not write to as read-only, and only the first write would fail.
+            if (SQLitePCL.raw.sqlite3_db_readonly(connection.Handle, "main") == 1)
+            {
+                throw new UnauthorizedAccessException("The file is read-only.");
+            }
         }
         catch
         {

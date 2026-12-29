@@ -240,11 +240,11 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
             // All of this blocks (event log, WMI, SQLite), so it runs on a background thread. After the
             // await, execution continues on the UI thread, where it is safe to update bound properties.
-            var (overview, snapshot, notes, recorded, dumpsExpanded, review, hasDebugger) = await Task.Run(
+            var (overview, snapshot, notes, recorded, dumpsExpanded, review, hasDebugger, notSaved) = await Task.Run(
                 async () =>
                 {
                     StorageNotice ??= PlatformServices.Current.StorageRedirectionNotice(_historyPath) ?? string.Empty;
-                    using var store = HistoryStore.Open(_historyPath);
+                    using var store = HistoryStore.OpenToUpdate(_historyPath);
                     var overview = await EventOverviewLoader.LoadAsync(store, since, until, cancellationToken);
                     var snapshot = await PlatformServices.Current.Configuration.GetSnapshotAsync(cancellationToken);
                     store.SaveSnapshotIfChanged(snapshot);
@@ -252,10 +252,12 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
                     _dumpAnalyses = store.GetDumpAnalyses().ToDictionary(a => a.FileName, StringComparer.OrdinalIgnoreCase);
                     return (overview, snapshot, store.GetNotes(), CrashesWithRecording(store, overview), store.GetSetting(DumpsExpandedSetting) == "1",
                         overview is null ? null : ProblemLoader.Load(store, overview, snapshot),
-                        DumpAnalysisService.HasDebugger(_historyPath));
+                        DumpAnalysisService.HasDebugger(_historyPath),
+                        store.NotSavedNotice);
                 },
                 cancellationToken);
 
+            NotSavedNotice = notSaved;
             _crashesWithRecording = recorded;
             if (!_dumpsExpandedLoaded)
             {

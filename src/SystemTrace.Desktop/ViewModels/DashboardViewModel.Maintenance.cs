@@ -18,6 +18,10 @@ public sealed partial class DashboardViewModel
     [NotifyPropertyChangedFor(nameof(HasStorageNotice))]
     public partial string? StorageNotice { get; set; }
 
+    /// <summary>Set while the history can't be saved to, after each refresh; null as soon as it can again.</summary>
+    [ObservableProperty]
+    public partial string? NotSavedNotice { get; set; }
+
     public bool HasStorageNotice => !string.IsNullOrEmpty(StorageNotice);
 
     /// <summary>Raised when the app should close; the App class owns closing the window.</summary>

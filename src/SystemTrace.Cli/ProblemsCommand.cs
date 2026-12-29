@@ -8,7 +8,7 @@ internal static class ProblemsCommand
 {
     public static async Task<int> RunAsync(DateTimeOffset? since, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = History.Open(historyPath);
+        using var store = History.OpenToUpdate(historyPath);
         if (await EventOverviewLoader.LoadAsync(store, since, cancellationToken: cancellationToken) is not { } overview)
         {
             await Console.Error.WriteLineAsync("Reading the logs isn't implemented on this platform yet.");

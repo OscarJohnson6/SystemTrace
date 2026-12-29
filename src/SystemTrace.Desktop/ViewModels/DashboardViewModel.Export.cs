@@ -65,7 +65,7 @@ public sealed partial class DashboardViewModel
             OnPropertyChanged(name);
         }
 
-        if (_initialized)
+        if (_initialized && NotSavedNotice is null) // Otherwise every click on a tab would report that it can't be saved.
         {
             var tab = CurrentTab.ToString();
             _ = TryWriteAsync(store => store.SetSetting(TabSetting, tab));
@@ -77,7 +77,7 @@ public sealed partial class DashboardViewModel
     {
         try
         {
-            using var store = HistoryStore.Open(historyPath);
+            using var store = HistoryStore.OpenForReading(historyPath);
             return Enum.TryParse<AppTab>(store.GetSetting(TabSetting), out var tab) && (tab != AppTab.System || DeepScan.IsSupported) ? tab : AppTab.Dashboard;
         }
 #pragma warning disable CA1031 // A setting that can't be read just means starting on the dashboard.
@@ -122,7 +122,7 @@ public sealed partial class DashboardViewModel
             var saved = await Task.Run(
                 async () =>
                 {
-                    using var store = HistoryStore.Open(_historyPath);
+                    using var store = HistoryStore.OpenToUpdate(_historyPath);
                     return await export.WriteAsync(store, path, hide, cancellationToken);
                 },
                 cancellationToken);

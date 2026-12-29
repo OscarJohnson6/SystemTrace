@@ -67,7 +67,7 @@ public sealed partial class DashboardViewModel
         SelectedRefresh = RefreshOptions[0]; // Only here: set anywhere else, the default would be saved over the user's choice.
         try
         {
-            using var store = HistoryStore.Open(_historyPath);
+            using var store = HistoryStore.OpenForReading(_historyPath);
             ThemeIndex = Enum.TryParse<AppTheme>(store.GetSetting(ThemeSetting), out var theme) ? (int)theme : 0;
             _crashFilesChoice = store.GetSetting(CrashFilesSetting) switch { "1" => true, "0" => false, _ => null };
             ShowCrashFiles = _crashFilesChoice ?? false;

@@ -16,7 +16,7 @@ internal static partial class JournalCatalog
     public const string JournalStopped = "d93fb3c9c24d451a97cea615ce59c00b";
 
     /// <summary>Bump when anything here is recognized differently, so the logs are read again in full.</summary>
-    public const string Version = "linux-1";
+    public const string Version = "linux-2";
 
     /// <summary>So journalctl does the filtering. "+" between them means "or".</summary>
     public static IReadOnlyList<string> Matches { get; } = ["_TRANSPORT=kernel", $"MESSAGE_ID={UnitFailed}", $"MESSAGE_ID={ProgramCrashed}"];
@@ -57,30 +57,35 @@ internal static partial class JournalCatalog
             return null;
         }
 
-        foreach (var (pattern, kind) in KernelMessages)
+        foreach (var (pattern, kind, detail) in KernelMessages)
         {
             if (pattern.Match(record.Message) is { Success: true } match)
             {
-                var subject = match.Groups["subject"];
-                return subject.Success && NotADrive().IsMatch(subject.Value) && kind == EventKind.DiskError
+                // A memory card's slot has a number, and its drive is named after it: the card in mmc0 is mmcblk0.
+                var subject = match.Groups["slot"] is { Success: true } slot ? $"mmcblk{slot.Value}"
+                    : match.Groups["subject"] is { Success: true } named ? named.Value
+                    : null;
+                return subject is not null && NotADrive().IsMatch(subject) && kind == EventKind.DiskError
                     ? null
-                    : Event(record, "kernel", kind, subject.Success ? subject.Value : null, null);
+                    : Event(record, "kernel", kind, subject, detail);
             }
         }
 
         return null;
     }
 
-    private static readonly (Regex Pattern, EventKind Kind)[] KernelMessages =
+    private static readonly (Regex Pattern, EventKind Kind, string? Detail)[] KernelMessages =
     [
-        (OutOfMemory(), EventKind.OutOfMemory),
-        (KernelCrash(), EventKind.ApplicationCrash),
-        (DriveError(), EventKind.DiskError),
-        (FileSystemError(), EventKind.DiskError),
-        (LowPower(), EventKind.LowPower),
-        (MachineCheck(), EventKind.HardwareError),
-        (PciError(), EventKind.HardwareError),
-        (GraphicsReset(), EventKind.DisplayDriverRecovery),
+        (OutOfMemory(), EventKind.OutOfMemory, null),
+        (KernelCrash(), EventKind.ApplicationCrash, null),
+        (DriveError(), EventKind.DiskError, null),
+        (FileSystemError(), EventKind.DiskError, null),
+        (CardNotResponding(), EventKind.DiskError, DriveErrorDetail.NotResponding),
+        (SwitchedToReadOnly(), EventKind.DiskError, DriveErrorDetail.ReadOnly),
+        (LowPower(), EventKind.LowPower, null),
+        (MachineCheck(), EventKind.HardwareError, null),
+        (PciError(), EventKind.HardwareError, null),
+        (GraphicsReset(), EventKind.DisplayDriverRecovery, null),
     ];
 
     private static DiagnosticEvent Event(JournalRecord record, string provider, EventKind kind, string? subject, string? detail) =>
@@ -115,6 +120,13 @@ internal static partial class JournalCatalog
 
     [GeneratedRegex(@"^(EXT4-fs error \(device (?<subject>[^)]+)\)|BTRFS (error|critical) \(device (?<subject>[^)\s]+).*(corrupt|csum failed)|XFS \((?<subject>[^)]+)\): .*[Cc]orruption)")]
     private static partial Regex FileSystemError();
+
+    [GeneratedRegex(@"^mmc(?<slot>\d+): Card stuck being busy!|^mmc(blk)?(?<slot>\d+): recovery failed!")]
+    private static partial Regex CardNotResponding();
+
+    // Only when an error caused it. Every start mounts drives read-only first, which is logged as "mounted" or "re-mounted".
+    [GeneratedRegex(@"^EXT4-fs \((?<subject>[^)]+)\): Remounting filesystem read-only|^BTRFS \w+ \(device (?<subject>[^)\s]+)[^)]*\): forced readonly")]
+    private static partial Regex SwitchedToReadOnly();
 
     // Loop devices are files, and floppy and optical drives report errors for a missing or scratched disc.
     [GeneratedRegex(@"^(loop|fd|sr)\d")]

@@ -137,7 +137,7 @@ internal static class HistoryCommands
 
     public static async Task<int> CompareAsync(string target, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = History.Open(historyPath);
+        using var store = History.OpenToUpdate(historyPath);
         await SyncIfPossibleAsync(store, cancellationToken);
 
         var now = DateTimeOffset.Now;
@@ -186,7 +186,7 @@ internal static class HistoryCommands
     public static async Task<int> ShowRecordingAsync(
         long? sessionId, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = History.Open(historyPath);
+        using var store = History.OpenForReading(historyPath);
         var sessions = store.GetRecordingSessions();
         if (sessionId is null && outputPath is not null)
         {
@@ -255,7 +255,7 @@ internal static class HistoryCommands
 
     public static int ShowHistory(string? historyPath)
     {
-        using var store = History.Open(historyPath);
+        using var store = History.OpenForReading(historyPath);
         var events = store.GetEvents();
         TextFormat.Field(Console.Out, "Database", store.DatabasePath);
         if (PlatformServices.Current.StorageRedirectionNotice(store.DatabasePath) is { } notice)

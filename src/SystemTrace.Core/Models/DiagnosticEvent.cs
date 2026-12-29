@@ -59,6 +59,15 @@ public enum EventKind
     LowPower,
 }
 
+/// <summary>What a <see cref="EventKind.DiskError"/> says beyond "an error", kept in the event's detail.</summary>
+public static class DriveErrorDetail
+{
+    public const string NotResponding = "stopped responding";
+
+    /// <summary>The system stopped all saving to the drive's file system, to prevent more damage.</summary>
+    public const string ReadOnly = "switched to read-only";
+}
+
 public enum TestOutcome
 {
     Passed,

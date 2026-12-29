@@ -135,11 +135,15 @@ try {
             cmd /c "docker cp ${container}:/out/events.json `"$(Join-Path $out "drive-events.json")`" >nul 2>&1"
             $groups = @((Get-Content -Raw (Join-Path $out "drive-events.json") | ConvertFrom-Json).analysis.eventGroups)
             $seen = ($groups | ForEach-Object { "$($_.kind) $($_.subject) x$($_.count)" }) -join ", "
-            $first = [regex]::Match($log, "(?m)^\d+ problems since .*:\s+(.+)$").Groups[1].Value.Trim()
+            $first = [regex]::Match($log, "(?m)^1 problem since .*:\s+(.+)$").Groups[1].Value.Trim()
+            $shown = ($log -split "== still shown")[1] -split "== read-only"
             Assert $name "calls it a drive error, not something else" ($groups.Count -gt 0 -and @($groups | Where-Object { $_.kind -ne "diskError" -or $_.subject -notlike "mmcblk0*" }).Count -eq 0) $seen
-            Assert $name "makes 90 errors one problem, listed first" ($first -match "^The drive mmcblk0 had 90 errors .*look at this first") $first
+            Assert $name "makes it all one problem" ($first -match "^The drive mmcblk0 had 96 errors .*look at this first") $first
+            Assert $name "says what the drive did" ($log -match "it stopped responding" -and $log -match "switched it to read-only" -and $log -match "went off without shutting down once") "stopped responding, read-only, went off"
+            Assert $name "gives advice for a card" ($log -match "Test the card" -and $log -notmatch "smartctl") "test the card, no smartctl"
             Assert $name "says to back up" ($log -match "Back up anything important first") "back up first"
             Assert $name "doesn't blame the power supply" ($log -notmatch "power supply couldn't keep up") "no low-power problem"
+            Assert $name "still shows it from a read-only drive" ($shown[0] -match "Nothing can be saved to" -and $shown[0] -match "The drive mmcblk0 had 96 errors" -and $shown[0] -match "problems exit code: 0" -and $shown[0] -match "report exit code: 0") "with a notice, and exports a report"
             $readOnly = ($log -split "== read-only")[1]
             Assert $name "says when it can't save anymore" ($readOnly -match "Recording failed: Can't open the history" -and $readOnly -match "record exit code: 1") `
                 (($readOnly -split "`n" | Select-String "Recording failed|record exit") -join "; ")
@@ -198,6 +202,7 @@ try {
                 Assert $name "marks it as not stopped cleanly" ($r.recording.stoppedCleanly -eq $false) "stoppedCleanly: $($r.recording.stoppedCleanly)"
             }
             "diskfull" {
+                Assert $name "still shows what's known" ($log -match "Nothing can be saved to" -and $log -match "problems exit code: 0") "with a notice that nothing is saved"
                 Assert $name "says why it stopped" ($log -match "Recording (stopped early|failed): .*full" -and $log -match "record exit code: 1") (($log -split "`n" | Select-String "Recording (stopped|failed)|record exit") -join "; ")
             }
         }

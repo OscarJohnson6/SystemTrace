@@ -23,7 +23,7 @@ public static class ReportBuilder
             $"Records within {EventAnalyzer.IncidentWindow.TotalMinutes:0} minutes of the same restart are grouped into one incident. Grouping shows they occurred together, not that one caused another."),
         [nameof(CrashKind.KernelCrash)] = "Windows recorded a stop code (a blue screen). The crash is confirmed; its root cause is not.",
         [nameof(CrashKind.ForcedPowerOff)] = "No stop code, and the power button was held to turn the system off. Usually means the system had stopped responding.",
-        [nameof(CrashKind.UnexplainedShutdown)] = "No stop code and no power-button press. Consistent with power loss (e.g. a failing power supply), a hard hang, or a crash Windows could not record. The logs cannot distinguish these.",
+        [nameof(CrashKind.UnexplainedShutdown)] = "No stop code and no power-button press. Consistent with power loss (e.g. a failing power supply), a hard hang, or a crash the system could not record. The logs cannot distinguish these.",
         ["signature"] = "Crashes with the same signature have the same stop code and, for stop codes where the first parameter names the failure subtype (such as 0x1A and 0x133), the same subtype. Matching signatures suggest a recurring cause but do not identify it.",
         ["bugCheck.parameters"] = "Stop-code parameters are hex strings because their 64-bit values exceed what many JSON readers can represent exactly as numbers.",
         ["recurringEvents"] = "Repeated events that are not crashes, grouped by kind and subject. Only counts and dates are included, not each record.",

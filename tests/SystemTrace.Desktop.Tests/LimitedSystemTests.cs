@@ -44,6 +44,34 @@ public sealed class LimitedSystemTests : IDisposable
     });
 
     [Fact]
+    public Task AHistoryThatCantBeSavedToIsStillShown() => UiThread.RunAsync(async () =>
+    {
+        using (var store = HistoryStore.Open(DatabasePath))
+        {
+            store.AddNote(DateTimeOffset.Now, "from before");
+        }
+
+        File.SetAttributes(DatabasePath, FileAttributes.ReadOnly);
+        try
+        {
+            using var app = new DashboardViewModel(DatabasePath);
+            await app.RefreshCommand.ExecuteAsync(null);
+
+            Assert.StartsWith("Updated", app.Status, StringComparison.Ordinal);
+            Assert.Single(app.Notes);
+            Assert.Contains("Nothing can be saved", app.NotSavedNotice, StringComparison.Ordinal);
+
+            File.SetAttributes(DatabasePath, FileAttributes.Normal);
+            await app.RefreshCommand.ExecuteAsync(null);
+            Assert.Null(app.NotSavedNotice);
+        }
+        finally
+        {
+            File.SetAttributes(DatabasePath, FileAttributes.Normal);
+        }
+    });
+
+    [Fact]
     public Task AllHistoryIsNeverShorterThanAnotherPeriod() => UiThread.RunAsync(async () =>
     {
         using var app = new DashboardViewModel(DatabasePath);

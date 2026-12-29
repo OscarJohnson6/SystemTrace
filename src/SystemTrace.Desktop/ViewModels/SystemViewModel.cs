@@ -181,7 +181,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
     {
         var (entries, failure) = await Task.Run(() =>
         {
-            using var store = HistoryStore.Open(historyPath);
+            using var store = HistoryStore.OpenForReading(historyPath);
             return (store.GetInventories(), store.GetSetting(FailureSetting));
         });
         ScanFailure ??= failure;
@@ -264,7 +264,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
     {
         var comparison = await Task.Run(() =>
         {
-            using var store = HistoryStore.Open(historyPath);
+            using var store = HistoryStore.OpenForReading(historyPath);
             return DeepScan.Compare(store, id);
         });
         _shown = comparison;

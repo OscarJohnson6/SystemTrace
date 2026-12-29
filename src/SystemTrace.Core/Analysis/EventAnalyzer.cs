@@ -48,6 +48,7 @@ public static class EventAnalyzer
 
         return new EventAnalysis(crashes, GroupBySignature(crashes), GroupEvents(ordered))
         {
+            DriveErrors = ordered.Where(e => e.Kind == EventKind.DiskError).ToList(),
             HardwareTests = ordered.Where(e => e.Test is not null).OrderByDescending(e => e.Timestamp).ToList(),
         };
     }

@@ -81,6 +81,8 @@ case "$1" in
     $st events --since 7d --json > /out/events.json
     $st problems --since 7d
     chmod 400 /data/history.db; chmod 500 /data # As far as this user can tell, the drive is read-only now.
+    echo "== still shown"; $st problems --since 7d; echo "problems exit code: $?"
+    $st report -o /out/report.json > /dev/null 2>&1; echo "report exit code: $?"
     echo "== read-only"; $st record --seconds 4; echo "record exit code: $?"
     exit ;;
 
@@ -129,6 +131,7 @@ case "$1" in
     (sleep 4; head -c 5M /dev/zero > /data/filler 2>/dev/null) &
     $st record --seconds 14
     echo "record exit code: $?"
+    echo "== still shown"; $st problems; echo "problems exit code: $?" # The file opens; only saving fails.
     rm -f /data/filler ;;
 esac
 

@@ -148,6 +148,68 @@ public class ProblemBuilderTests
     }
 
     [Fact]
+    public void AFailingCardItsPartitionAndTheShutdownAfterItAreOneProblem()
+    {
+        var problem = Assert.Single(Build(FailingCard(), []));
+
+        Assert.Equal("The drive mmcblk0 had 4 errors", problem.Title);
+        Assert.Contains("it stopped responding", problem.Seen, StringComparison.Ordinal);
+        Assert.Contains("read-only", problem.Seen, StringComparison.Ordinal);
+        Assert.Contains("went off without shutting down once", problem.Seen, StringComparison.Ordinal);
+        Assert.Contains("isn't proof", problem.Seen, StringComparison.Ordinal);
+        Assert.Single(problem.Crashes);
+        Assert.DoesNotContain(problem.Try, t => t.Contains("cable", StringComparison.Ordinal) || t.Contains("smartctl", StringComparison.Ordinal));
+        Assert.DoesNotContain(problem.Keys, k => k.StartsWith("crash:", StringComparison.Ordinal)); // Ignoring the drive must not hide every later shutdown.
+    }
+
+    [Fact]
+    public void FixingTheDriveSettlesTheShutdownItCameWithButNotALaterOne()
+    {
+        var card = FailingCard();
+        var answers = card.Where(e => e.Kind == EventKind.DiskError).Select(e => FindingReview.EventKey(e.Kind, e.Provider, 0, e.Subject)).Distinct()
+            .ToDictionary(k => k, k => new FindingResolution(k, Now.AddDays(-4), null));
+
+        Assert.Empty(Build(card, answers));
+        Assert.Equal("The PC went off unexpectedly once", Assert.Single(Build([.. card, Off(Now.AddDays(-4).AddHours(5))], answers)).Title);
+    }
+
+    [Fact]
+    public void AnIgnoredDriveExplainsNoShutdown()
+    {
+        var card = FailingCard();
+        var answers = card.Where(e => e.Kind == EventKind.DiskError).Select(e => FindingReview.EventKey(e.Kind, e.Provider, 0, e.Subject)).Distinct()
+            .ToDictionary(k => k, k => new FindingResolution(k, Now, null) { Kind = ResolutionKind.Ignored });
+
+        Assert.StartsWith("The PC went off", Assert.Single(Build(card, answers)).Title, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AShutdownLongAfterDriveErrorsIsItsOwnProblem() =>
+        Assert.Equal(2, Build([Linux(EventKind.DiskError, "sda", 5), Off(Now.AddDays(-2))], []).Count);
+
+    [Theory]
+    [InlineData("mmcblk0p2", "mmcblk0")]
+    [InlineData("mmcblk0", "mmcblk0")]
+    [InlineData("nvme0n1p3", "nvme0n1")]
+    [InlineData("nvme0n1", "nvme0n1")]
+    [InlineData("sda1", "sda")]
+    [InlineData("dm-0", "dm-0")]
+    [InlineData(null, "(unnamed)")]
+    public void APartitionBelongsToItsDrive(string? subject, string drive) => Assert.Equal(drive, ProblemBuilder.DriveOf(subject));
+
+    // Two errors, a restart without a shutdown, then no answer and read-only.
+    private static List<DiagnosticEvent> FailingCard() =>
+    [
+        Linux(EventKind.DiskError, "mmcblk0", 5),
+        Linux(EventKind.DiskError, "mmcblk0p2", 5),
+        Off(Now.AddDays(-5).AddHours(2)),
+        Linux(EventKind.DiskError, "mmcblk0", 5) with { Timestamp = Now.AddDays(-5).AddHours(3), Detail = DriveErrorDetail.NotResponding },
+        Linux(EventKind.DiskError, "mmcblk0p2", 5) with { Timestamp = Now.AddDays(-5).AddHours(3), Detail = DriveErrorDetail.ReadOnly },
+    ];
+
+    private static DiagnosticEvent Off(DateTimeOffset at) => new("systemd", "System", 0, at, EventSeverity.Critical, EventKind.UnexpectedShutdown);
+
+    [Fact]
     public void RunningOutOfMemoryNamesWhatWasEndedAsOneProblem()
     {
         var problem = Assert.Single(Build([Linux(EventKind.OutOfMemory, "web", 1), Linux(EventKind.OutOfMemory, "db", 2)], []));

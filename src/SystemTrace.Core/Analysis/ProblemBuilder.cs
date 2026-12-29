@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using SystemTrace.Core.Models;
 
 namespace SystemTrace.Core.Analysis;
@@ -7,10 +8,13 @@ namespace SystemTrace.Core.Analysis;
 /// Turns findings into problems a person can act on. Several findings can be one problem: nine crashes of seven kinds are
 /// "Windows crashed 9 times", and that they differ is itself a clue. Pure, so it's tested with made-up events.
 /// </summary>
-public static class ProblemBuilder
+public static partial class ProblemBuilder
 {
     /// <summary>How long before a crash a new driver or program is still worth mentioning.</summary>
     public static readonly TimeSpan LeadTime = TimeSpan.FromDays(7);
+
+    /// <summary>How long after a drive's errors the PC going off may have to do with them.</summary>
+    private static readonly TimeSpan DriveLeadTime = TimeSpan.FromDays(1);
 
     private const string SystemLogs = "the system's logs";
 
@@ -40,7 +44,10 @@ public static class ProblemBuilder
                 [test.Key]) { CameBack = CameBack([test]) });
         }
 
-        var open = analysis.Crashes.Where(c => !IsSettled(c, byKey)).ToList();
+        // Shutdowns that came with drive errors belong to the drive's problem, also once that one is marked as fixed.
+        var unsettled = analysis.Crashes.Where(c => !IsSettled(c, byKey)).ToList();
+        var withDrive = unsettled.ToLookup(c => FailingDriveBefore(c, analysis, byKey));
+        var open = withDrive[null].ToList();
         foreach (var kind in new[] { CrashKind.KernelCrash, CrashKind.UnexplainedShutdown, CrashKind.ForcedPowerOff })
         {
             var crashes = open.Where(c => c.Kind == kind).OrderByDescending(c => c.DetectedAt).ToList();
@@ -58,7 +65,9 @@ public static class ProblemBuilder
 
         // Each drive on its own: one can be failing while the others are fine.
         var drives = OpenOf(findings, EventKind.DiskError);
-        problems.AddRange(drives.Select(f => DriveErrors(f, analysis.EventGroups)));
+        problems.AddRange(drives
+            .GroupBy(f => DriveOf(SubjectOf(f, analysis.EventGroups)), StringComparer.Ordinal)
+            .Select(g => DriveErrors(g.Key, g.ToList(), analysis, withDrive[g.Key].ToList(), changes, historyStart)));
         var memory = OpenOf(findings, EventKind.OutOfMemory);
         if (memory.Count > 0)
         {
@@ -134,13 +143,7 @@ public static class ProblemBuilder
     private static Problem CrashProblem(
         CrashKind kind, List<CrashIncident> crashes, Dictionary<string, Finding> findings, IReadOnlyList<ChangeGroup> changes, DateTimeOffset? historyStart)
     {
-        var rows = crashes.Select(c => new CrashRow(
-            c.DetectedAt,
-            PlainText.Crash(c),
-            c.BugCheck is { } b ? string.Create(CultureInfo.InvariantCulture, $"0x{b.Code:X} {b.Name}").TrimEnd() : null,
-            FindingReview.KeyFor(c),
-            Before(c.DetectedAt, changes).Select(x => $"{Name(x)} ({Day(x.FirstSeen)})").ToList(),
-            historyStart is { } start && c.DetectedAt - LeadTime >= start) { Incident = c }).ToList();
+        var rows = Rows(crashes, changes, historyStart);
         var keys = rows.Select(r => r.Key).Distinct(StringComparer.Ordinal).ToList();
         var n = crashes.Count;
         var times = n == 1 ? "once" : $"{n} times";
@@ -170,6 +173,15 @@ public static class ProblemBuilder
 
         return problem with { Crashes = rows, CameBack = CameBack(keys.Select(k => findings.GetValueOrDefault(k)).OfType<Finding>()) };
     }
+
+    private static List<CrashRow> Rows(IEnumerable<CrashIncident> crashes, IReadOnlyList<ChangeGroup> changes, DateTimeOffset? historyStart) =>
+        crashes.OrderByDescending(c => c.DetectedAt).Select(c => new CrashRow(
+            c.DetectedAt,
+            PlainText.Crash(c),
+            c.BugCheck is { } b ? string.Create(CultureInfo.InvariantCulture, $"0x{b.Code:X} {b.Name}").TrimEnd() : null,
+            FindingReview.KeyFor(c),
+            Before(c.DetectedAt, changes).Select(x => $"{Name(x)} ({Day(x.FirstSeen)})").ToList(),
+            historyStart is { } start && c.DetectedAt - LeadTime >= start) { Incident = c }).ToList();
 
     private static Problem KernelCrashes(List<CrashIncident> crashes, List<string> keys, string times, IReadOnlyList<ChangeGroup> changes)
     {
@@ -249,18 +261,73 @@ public static class ProblemBuilder
     private static string? SubjectOf(Finding finding, IReadOnlyList<EventGroup> groups) =>
         groups.FirstOrDefault(g => FindingReview.EventKey(g.Kind, g.Provider, g.EventId, g.Subject) == finding.Key)?.Subject;
 
-    private static Problem DriveErrors(Finding finding, IReadOnlyList<EventGroup> groups)
+    /// <summary>
+    /// The drive a partition is on: "mmcblk0" for "mmcblk0p2", "sda" for "sda1". The log names either, depending on what
+    /// failed, and to the user it's one drive. Any other name stays as it is.
+    /// </summary>
+    public static string DriveOf(string? subject) =>
+        subject is null ? "(unnamed)" : Partition().Match(subject) is { Success: true } m ? m.Groups["drive"].Value : subject;
+
+    [GeneratedRegex(@"^(?<drive>(mmcblk|nvme\d+n|md)\d+)p\d+$|^(?<drive>(sd|hd|vd|xvd)[a-z]+)\d+$")]
+    private static partial Regex Partition();
+
+    private static string KeyOf(DiagnosticEvent e) => FindingReview.EventKey(e.Kind, e.Provider, e.EventId, e.Subject);
+
+    /// <summary>
+    /// The drive whose errors came shortly before an unexplained shutdown, so one failure isn't shown as two. Null when
+    /// there were none that still count: ignored ones don't, nor do ones dealt with before the PC went off.
+    /// </summary>
+    private static string? FailingDriveBefore(CrashIncident crash, EventAnalysis analysis, Dictionary<string, Finding> findings)
     {
-        var count = Count([finding]);
+        bool StillCounts(DiagnosticEvent e) => findings.GetValueOrDefault(KeyOf(e))?.Resolution is not { } r
+            || (r.Kind != ResolutionKind.Ignored && (e.Timestamp > r.ResolvedAt || crash.DetectedAt <= r.ResolvedAt));
+
+        return crash.Kind != CrashKind.UnexplainedShutdown
+            ? null
+            : analysis.DriveErrors
+                .Where(e => e.Timestamp <= crash.DetectedAt && e.Timestamp >= crash.DetectedAt - DriveLeadTime && StillCounts(e))
+                .Select(e => DriveOf(e.Subject))
+                .LastOrDefault();
+    }
+
+    private static Problem DriveErrors(
+        string drive, List<Finding> findings, EventAnalysis analysis, List<CrashIncident> shutdowns, IReadOnlyList<ChangeGroup> changes, DateTimeOffset? historyStart)
+    {
+        var count = Count(findings);
+        var byKey = findings.ToDictionary(f => f.Key, StringComparer.Ordinal);
+        DateTimeOffset? Last(string detail) => analysis.DriveErrors
+            .LastOrDefault(e => e.Detail == detail && byKey.TryGetValue(KeyOf(e), out var f) && !(e.Timestamp <= f.Resolution?.ResolvedAt))?.Timestamp;
+
+        var (silent, readOnly) = (Last(DriveErrorDetail.NotResponding), Last(DriveErrorDetail.ReadOnly));
+        var card = drive.StartsWith("mmcblk", StringComparison.Ordinal);
+        var seen = "The system couldn't read or write part of it, or found its file system damaged.";
+        seen += silent is { } s ? $" On {Day(s)} it stopped responding." : string.Empty;
+        seen += readOnly is { } r ? $" {(silent is { } same && Day(same) == Day(r) ? "The same day" : $"On {Day(r)}")} the system switched it to read-only to prevent more damage, so nothing could be saved to it." : string.Empty;
+        seen += card
+            ? " The memory card, its slot or its power can be the cause."
+            : " The drive, its cable or its power can be the cause, and so can unplugging it while in use.";
+        seen += shutdowns.Count == 0 ? string.Empty
+            : $" The PC also went off without shutting down {Times(shutdowns.Count)}, within a day after such errors. A failing drive can cause that, but the timing isn't proof.";
+
+        List<string> steps = ["Back up anything important first, and save as little as possible to it until then."];
+        if (readOnly is not null)
+        {
+            steps.Add("If it's the drive the system starts from, back up before restarting: it may not start again.");
+        }
+
+        steps.AddRange(card
+            ? ["Test the card in another computer with a tool that fills it and reads everything back, such as H2testw or f3.", "If the test finds errors or they come back, replace the card. Setting it up again doesn't repair it."]
+            : ["Check the cable, or try another port.", "If it keeps happening, check the drive with a tool such as smartctl."]);
+
         return new Problem(
-            finding.Key,
-            string.Create(CultureInfo.InvariantCulture, $"The drive {SubjectOf(finding, groups) ?? "(unnamed)"} had {count:N0} error{(count == 1 ? string.Empty : "s")}"),
+            $"events:drive:{drive}",
+            string.Create(CultureInfo.InvariantCulture, $"The drive {drive} had {count:N0} error{(count == 1 ? string.Empty : "s")}"),
             ProblemUrgency.LookFirst,
-            "The system couldn't read or write part of it, or found its file system damaged. The drive, its cable or its power can be the cause, and so can unplugging it while in use.",
+            seen,
             "Yes. A failing drive can lose your files.",
-            ["Back up anything important first.", "Check the cable, or try another port.", "If it keeps happening, check the drive with a tool such as smartctl."],
+            steps,
             SystemLogs,
-            [finding.Key]) { CameBack = CameBack([finding]) };
+            findings.Select(f => f.Key).ToList()) { CameBack = CameBack(findings), Crashes = Rows(shutdowns, changes, historyStart) };
     }
 
     private static Problem OutOfMemory(List<Finding> findings, IReadOnlyList<EventGroup> groups)

@@ -55,4 +55,8 @@ public sealed record EventAnalysis(
 {
     /// <summary>Hardware test results, newest first, whether they passed or not.</summary>
     public IReadOnlyList<DiagnosticEvent> HardwareTests { get; init; } = [];
+
+    /// <summary>Every drive error, oldest first. Left out of exports: a failing drive logs thousands, and the groups count them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<DiagnosticEvent> DriveErrors { get; init; } = [];
 }

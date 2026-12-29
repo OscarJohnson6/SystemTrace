@@ -91,14 +91,14 @@ Needs Docker Desktop. All scenarios run at once, in about half a minute after th
 | Scenario | What goes wrong | What SystemTrace must do |
 |---|---|---|
 | `journal` | The log holds a power cut, full memory, a failing drive and more, then may not be read | Find each once, and say when it can't read the log |
-| `drive` | A memory card fails the way a real one did: read errors, no answer, a failed write, then read-only | Make it one urgent drive problem, not blame the power supply, and say when it can't save anymore |
+| `drive` | A memory card fails the way a real one did: read errors, no answer, a failed write, then read-only | Make it one urgent drive problem, not blame the power supply, and still show it from the read-only drive |
 | `calm` | Nothing | Report no problems |
 | `cpu` | Two workers at full speed | Name the program using the CPU |
 | `memory` | Memory almost full | Show it, measured against the container's own limit |
 | `oom` | A program asks for memory forever | Record that the kernel killed a program, and keep recording |
 | `lies` | `/proc/meminfo` and `/proc/diskstats` hold nonsense | Leave those readings out |
 | `killed` | The recorder is killed mid-recording, as in a power cut | Keep what was saved, marked as not stopped cleanly |
-| `diskfull` | The history's disk fills up | Stop with the reason and a failing exit code |
+| `diskfull` | The history's disk fills up | Stop with the reason and a failing exit code, and still show what's known |
 | `denied` | The history folder belongs to another user | Refuse with the reason, not claim it recorded |
 | `stranger` | Another user's program writes to disk | Say that program's disk use is unknown, not 0 |
 

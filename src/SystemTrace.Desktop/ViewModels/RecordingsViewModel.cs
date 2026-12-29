@@ -245,7 +245,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
     {
         var sessions = await Task.Run(() =>
         {
-            using var store = HistoryStore.Open(historyPath);
+            using var store = HistoryStore.OpenForReading(historyPath);
             return store.GetRecordingSessions();
         });
 
@@ -323,7 +323,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
     {
         var (samples, hardware, processes) = await Task.Run(() =>
         {
-            using var store = HistoryStore.Open(historyPath);
+            using var store = HistoryStore.OpenForReading(historyPath);
             var to = session.StoppedAt ?? DateTimeOffset.MaxValue;
             return (store.GetSamples(session.StartedAt, to), RecordingExporter.HardwareAt(store, session.StartedAt), store.GetProcessSamples(session.StartedAt, to));
         });
@@ -359,7 +359,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
     {
         var (context, interval, hardware, processes) = await Task.Run(() =>
         {
-            using var store = HistoryStore.Open(historyPath);
+            using var store = HistoryStore.OpenForReading(historyPath);
             var (from, to) = CrashContext.QueryRange(detectedAt);
             var sessions = store.GetRecordingSessions();
             var found = CrashContext.Find(detectedAt, store.GetSamples(from, to), sessions);

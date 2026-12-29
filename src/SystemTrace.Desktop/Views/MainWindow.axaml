@@ -84,6 +84,7 @@
 
       <!-- Footer: what the app is doing, where the history lives, the version, and settings. -->
       <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,12,0,0">
+        <SelectableTextBlock Classes="critical" Text="{Binding NotSavedNotice}" TextWrapping="Wrap" IsVisible="{Binding NotSavedNotice, Converter={x:Static ObjectConverters.IsNotNull}}" />
         <SelectableTextBlock Classes="critical" Text="{Binding StorageNotice}" TextWrapping="Wrap" IsVisible="{Binding HasStorageNotice}" />
         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <ProgressBar IsIndeterminate="True" Width="120" Margin="0,0,10,0" VerticalAlignment="Center" IsVisible="{Binding ShowBusyBar}" />

@@ -11,7 +11,7 @@ internal static class ReportCommand
     public static async Task<int> RunAsync(
         DateTimeOffset? since, string? outputPath, bool redact, string? historyPath, CancellationToken cancellationToken)
     {
-        using var store = History.Open(historyPath);
+        using var store = History.OpenToUpdate(historyPath);
         var path = outputPath ?? ReportExporter.DefaultFileName(DateTimeOffset.Now);
         if (await ReportExporter.ExportAsync(store, since, null, path, redact, cancellationToken) is not { } result)
         {

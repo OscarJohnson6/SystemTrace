@@ -48,7 +48,7 @@ internal static class ScanCommands
 
     public static async Task<int> InventoryAsync(long? id, string? category, string? outputPath, bool redact, string? historyPath)
     {
-        using var store = History.Open(historyPath);
+        using var store = History.OpenForReading(historyPath);
         var entries = store.GetInventories();
         if (id is null)
         {
