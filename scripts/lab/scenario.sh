@@ -35,6 +35,24 @@ made_up_log() {
   record 10000 50000 $c _TRANSPORT=syslog PRIORITY=3 "MESSAGE=Out of memory: Killed process 1 (liar)" # Not from the kernel.
 }
 
+# A memory card failing, in the order a real one did: read errors, a restart, then no answer, a failed write, and the file
+# system switching itself to read-only. The numbers are made up. Mounting read-only first is what every healthy start does.
+failing_drive_log() {
+  local a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb i
+  kernel 90000 1 $a "Linux version 6.12"
+  for i in $(seq 1 79); do kernel $((80000 - i * 43)) $((10000 + i * 43)) $a "I/O error, dev mmcblk0, sector $((1000000 + i * 977)) op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 2"; done
+  kernel 60000 1 $b "Linux version 6.12"
+  kernel 59998 3 $b "EXT4-fs (mmcblk0p2): mounted filesystem 00000000-0000-0000-0000-000000000000 ro with ordered data mode. Quota mode: none."
+  kernel 59940 61 $b "EXT4-fs (mmcblk0p2): re-mounted 00000000-0000-0000-0000-000000000000 r/w. Quota mode: none."
+  for i in 1 2 3; do kernel $((59870 - i * 10)) $((131 + i * 10)) $b "mmc0: Card stuck being busy! __mmc_poll_for_busy"; done
+  kernel 59741 260 $b "mmc0: recovery failed!"
+  kernel 59740 261 $b "I/O error, dev mmcblk0, sector 2222222 op 0x1:(WRITE) flags 0x9800 phys_seg 3 prio class 2"
+  kernel 59740 261 $b "Aborting journal on device mmcblk0p2-8."
+  kernel 59739 262 $b "EXT4-fs error (device mmcblk0p2): ext4_journal_check_start:87: comm demo: Detected aborted journal"
+  kernel 59739 262 $b "EXT4-fs (mmcblk0p2): Remounting filesystem read-only"
+  for i in $(seq 1 10); do kernel $((59700 - i * 9)) $((301 + i * 9)) $b "I/O error, dev mmcblk0, sector $((3333333 + i * 811)) op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 2"; done
+}
+
 # A screen that exists only in memory, and the web page that shows it.
 screen() {
   Xvfb :1 -screen 0 1440x900x24 "$@" 2> /dev/null &
@@ -56,6 +74,14 @@ case "$1" in
     echo "== not allowed"; /app/systemtrace --history-db /data/other.db problems
     rm $log
     echo "== no log"; /app/systemtrace --history-db /data/third.db problems
+    exit ;;
+
+  drive) # The drive SystemTrace itself is on fails. It must recognize that, and say so when it can't save anymore.
+    failing_drive_log | /usr/lib/systemd/systemd-journal-remote -o /var/log/journal/0123456789abcdef0123456789abcdef/system.journal - 2>&1
+    $st events --since 7d --json > /out/events.json
+    $st problems --since 7d
+    chmod 400 /data/history.db; chmod 500 /data # As far as this user can tell, the drive is read-only now.
+    echo "== read-only"; $st record --seconds 4; echo "record exit code: $?"
     exit ;;
 
   screen) # Only the screen, for an app that runs on another computer. window.ps1 opens it to this PC alone.

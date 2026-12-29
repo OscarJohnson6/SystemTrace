@@ -19,8 +19,8 @@
     Runs two scenarios. The exported recordings are kept in artifacts/lab/out.
 #>
 param(
-    [ValidateSet("journal", "calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")]
-    [string[]] $Scenario = @("journal", "calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")
+    [ValidateSet("journal", "drive", "calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")]
+    [string[]] $Scenario = @("journal", "drive", "calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")
 )
 
 $ErrorActionPreference = "Stop"
@@ -128,6 +128,21 @@ try {
             $denied, $none = ($log -split "== not allowed")[1] -split "== no log"
             Assert $name "says when it may not read the log" ($denied -match "systemd-journal group" -and $denied -notmatch "No problems found") "says who can allow it"
             Assert $name "says when there is no log" ($none -match "no systemd journal" -and $none -notmatch "No problems found") "no systemd journal"
+            continue
+        }
+
+        if ($name -eq "drive") {
+            cmd /c "docker cp ${container}:/out/events.json `"$(Join-Path $out "drive-events.json")`" >nul 2>&1"
+            $groups = @((Get-Content -Raw (Join-Path $out "drive-events.json") | ConvertFrom-Json).analysis.eventGroups)
+            $seen = ($groups | ForEach-Object { "$($_.kind) $($_.subject) x$($_.count)" }) -join ", "
+            $first = [regex]::Match($log, "(?m)^\d+ problems since .*:\s+(.+)$").Groups[1].Value.Trim()
+            Assert $name "calls it a drive error, not something else" ($groups.Count -gt 0 -and @($groups | Where-Object { $_.kind -ne "diskError" -or $_.subject -notlike "mmcblk0*" }).Count -eq 0) $seen
+            Assert $name "makes 90 errors one problem, listed first" ($first -match "^The drive mmcblk0 had 90 errors .*look at this first") $first
+            Assert $name "says to back up" ($log -match "Back up anything important first") "back up first"
+            Assert $name "doesn't blame the power supply" ($log -notmatch "power supply couldn't keep up") "no low-power problem"
+            $readOnly = ($log -split "== read-only")[1]
+            Assert $name "says when it can't save anymore" ($readOnly -match "Recording failed: Can't open the history" -and $readOnly -match "record exit code: 1") `
+                (($readOnly -split "`n" | Select-String "Recording failed|record exit") -join "; ")
             continue
         }
 

@@ -91,6 +91,7 @@ Needs Docker Desktop. All scenarios run at once, in about half a minute after th
 | Scenario | What goes wrong | What SystemTrace must do |
 |---|---|---|
 | `journal` | The log holds a power cut, full memory, a failing drive and more, then may not be read | Find each once, and say when it can't read the log |
+| `drive` | A memory card fails the way a real one did: read errors, no answer, a failed write, then read-only | Make it one urgent drive problem, not blame the power supply, and say when it can't save anymore |
 | `calm` | Nothing | Report no problems |
 | `cpu` | Two workers at full speed | Name the program using the CPU |
 | `memory` | Memory almost full | Show it, measured against the container's own limit |
@@ -105,7 +106,8 @@ Every container runs as an ordinary user with no Linux capabilities, no network 
 read-only files for `lies`), and the lab checks that from inside each one. Root ignores file permissions, so a test run
 as root can pass where a real user would be refused.
 
-Containers share one Linux kernel, so failing hardware and kernel crashes need a virtual machine instead.
+Containers share one Linux kernel, so `drive` replays the log of failing hardware instead of having any. Real drive errors
+and kernel crashes need a virtual machine.
 
 `systemtrace record --seconds 60` makes such a recording on any machine, without the desktop app. On Linux it covers
 CPU, memory, disks, out-of-memory kills and per-program use, plus the processor's temperature and the graphics card's load on AMD cards and
