@@ -11,6 +11,7 @@ dotnet run --project src/SystemTrace.Cli -- --help                     # the com
 dotnet test                                                            # every test (Windows)
 ./scripts/lab/run.ps1                                                  # broken-on-purpose Linux containers (needs Docker)
 ./scripts/publish.ps1                                                  # the shareable zip
+dotnet run --project tools/SystemTrace.Screenshots                     # redraw the README's pictures, from a made-up PC
 ```
 
 ## Structure

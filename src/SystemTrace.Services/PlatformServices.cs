@@ -9,12 +9,18 @@ using SystemTrace.Windows.Metrics;
 
 namespace SystemTrace.Services;
 
+/// <summary>A made-up PC, for the README's pictures.</summary>
+internal sealed record SampleSources(IEventLogProvider Events, IConfigurationProvider Configuration);
+
 /// <summary>
 /// The one place that chooses a platform implementation. Everything else depends only
 /// on the Core interfaces. The OperatingSystem.Is* guards also satisfy the CA1416 analyzer.
 /// </summary>
 public static class PlatformServices
 {
+    /// <summary>Set only by tools/SystemTrace.Screenshots, so a picture can't show anything from the computer it's made on.</summary>
+    internal static SampleSources? Sample { get; set; }
+
     public static ISystemInfoProvider CreateSystemInfoProvider()
     {
         if (OperatingSystem.IsWindows())
@@ -32,6 +38,11 @@ public static class PlatformServices
 
     public static IConfigurationProvider CreateConfigurationProvider()
     {
+        if (Sample is not null)
+        {
+            return Sample.Configuration;
+        }
+
         if (OperatingSystem.IsWindows())
         {
             return new WindowsConfigurationProvider();
@@ -59,7 +70,9 @@ public static class PlatformServices
 
     /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>
-        OperatingSystem.IsWindows() ? new WindowsEventLogProvider() : null;
+        Sample is not null ? Sample.Events
+        : OperatingSystem.IsWindows() ? new WindowsEventLogProvider()
+        : null;
 
     public static bool CanWatchEvents => OperatingSystem.IsWindows();
 
@@ -79,7 +92,7 @@ public static class PlatformServices
 
     /// <returns>Kernel crash dump files on disk; null where they can't be listed (or on Linux, for now).</returns>
     public static IReadOnlyList<DumpFile>? ListCrashDumps() =>
-        OperatingSystem.IsWindows() ? CrashDumpFiles.List() : null;
+        Sample is null && OperatingSystem.IsWindows() ? CrashDumpFiles.List() : null;
 
     /// <summary>
     /// A warning when this process's AppData writes are redirected (it runs inside a packaged Windows app), so a
@@ -87,7 +100,8 @@ public static class PlatformServices
     /// </summary>
     public static string? StorageRedirectionNotice(string databasePath)
     {
-        if (!OperatingSystem.IsWindows()
+        if (Sample is not null
+            || !OperatingSystem.IsWindows()
             || Path.GetDirectoryName(Path.GetFullPath(databasePath)) is not { } folder
             || AppDataRedirection.FindRedirectedFolder(folder) is not { } actualFolder)
         {

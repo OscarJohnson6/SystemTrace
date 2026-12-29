@@ -54,7 +54,7 @@ public static class MetricContext
                     label,
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"range ({m.Min / 100 * ram:0.0}–{m.Max / 100 * ram:0.0} GiB in use) of {ram:0.0} GiB, average {Value(m.Average, m.Display)}, peak at {m.MaxAt.LocalDateTime:HH:mm:ss}"),
+                        $"range {m.Min / 100 * ram:0.0}–{m.Max / 100 * ram:0.0} GiB of {ram:0.0} GiB, average {Value(m.Average, m.Display)}, peak at {m.MaxAt.LocalDateTime:HH:mm:ss}"),
                     null);
             case MetricNames.MemoryAvailable when ramGiB is { } ram:
                 ofTotal = string.Create(CultureInfo.InvariantCulture, $" of {ram:0.0} GiB");

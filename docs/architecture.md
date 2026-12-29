@@ -30,7 +30,7 @@ The one rule that matters: **dependencies only point down, toward Core.** Core k
 - **Both front ends share one path.** The CLI and the GUI both load data through [EventOverviewLoader.cs](../src/SystemTrace.Services/EventOverviewLoader.cs) (sync → load → analyze → review), so they can't show different findings.
 - **Linux is just another implementation.** `ISystemInfoProvider` has a Windows and a Linux version, and Core doesn't care which one it gets.
 
-[PlatformServices.cs](../src/SystemTrace.Services/PlatformServices.cs) is the only place that picks one, with `OperatingSystem.IsWindows()`.
+[PlatformServices.cs](../src/SystemTrace.Services/PlatformServices.cs) is the only place that picks one, with `OperatingSystem.IsWindows()`. The tool that draws the README's pictures puts a made-up PC there instead, so they can't show the computer they're made on.
 
 ## 2. Core: the models
 

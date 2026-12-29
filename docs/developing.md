@@ -1,0 +1,117 @@
+# Working on SystemTrace
+
+How to build, test and package it. How it works inside, and why: [architecture.md](architecture.md).
+
+## Build and run
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+```powershell
+dotnet run --project src/SystemTrace.Desktop
+```
+
+That starts the app from the source code, with your real history. To try things without touching it, use another database;
+the window then says "Test database":
+
+```powershell
+dotnet run --project src/SystemTrace.Desktop -- --history-db test.db
+```
+
+The command line and the tests:
+
+```powershell
+dotnet run --project src/SystemTrace.Cli -- --help
+dotnet test
+```
+
+## Layout
+
+| Project | Purpose |
+| --- | --- |
+| `src/SystemTrace.Core` | Platform-neutral models and interfaces |
+| `src/SystemTrace.Windows` | Windows implementations (registry, Win32 APIs) |
+| `src/SystemTrace.Linux` | Linux implementations (`/proc`, `/sys`, `/etc/os-release`) |
+| `src/SystemTrace.Storage` | SQLite history: events, snapshots, notes, resolutions |
+| `src/SystemTrace.Services` | Shared by both front ends: picks the platform, syncs history, loads analyzed overviews |
+| `src/SystemTrace.Cli` | `systemtrace` command-line tool |
+| `src/SystemTrace.Desktop` | Avalonia desktop app |
+| `tools/SystemTrace.Screenshots` | Draws the README's pictures from a made-up PC |
+| `tests/*` | xUnit tests; Linux parsers are tested against captured file samples, so they run on Windows too |
+
+## The README's pictures
+
+```powershell
+dotnet run --project tools/SystemTrace.Screenshots
+```
+
+Draws the real window off screen and writes `docs/images`. Everything in the pictures comes from a made-up PC
+([SamplePc.cs](../tools/SystemTrace.Screenshots/SamplePc.cs)), never from the computer it runs on. Run it again after changing the window.
+
+## Building the zip
+
+```powershell
+./scripts/publish.ps1
+```
+
+Writes `artifacts/SystemTrace-<version>-win-x64.zip` with `SystemTrace.exe` (the app) and `systemtrace-cli.exe` (the
+command line). Each is one self-contained file: the other PC doesn't need .NET or anything else installed. They aren't
+code-signed yet, so Windows SmartScreen asks first ("More info", then "Run anyway").
+
+A `.sha256` file is written beside the zip. To check a download, compare it with
+`Get-FileHash SystemTrace-<version>-win-x64.zip`.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on GitHub Actions:
+
+- **Every push and pull request:** builds everything and runs all tests on Windows, and runs the Core, Storage and
+  Linux tests on Linux. The Linux job proves those layers contain no Windows-only code.
+  GitHub's Windows machines run as administrator, so a green run there doesn't prove something works without those rights.
+- **A version tag** (`git tag v1.2.1`, then `git push --tags`): after both test jobs pass, packages the zip with
+  `scripts/publish.ps1` and attaches it to a GitHub release. The tag must match `<Version>` in `Directory.Build.props`.
+
+To run the Linux job locally with Docker:
+
+```powershell
+docker run --rm --user app -v "${PWD}:/src:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c "mkdir /tmp/w && tar -C /src --exclude=bin --exclude=obj --exclude=artifacts --exclude=.git -c . | tar -C /tmp/w -x && cd /tmp/w && dotnet test tests/SystemTrace.Linux.Tests"
+```
+
+## The instability lab
+
+```powershell
+./scripts/lab/run.ps1
+```
+
+Runs SystemTrace inside Linux containers that are broken on purpose, and checks that it reports what really happened.
+Needs Docker Desktop. All scenarios run at once, in about half a minute after the first build:
+
+| Scenario | What goes wrong | What SystemTrace must do |
+|---|---|---|
+| `calm` | Nothing | Report no problems |
+| `cpu` | Two workers at full speed | Name the program using the CPU |
+| `memory` | Memory almost full | Show it, measured against the container's own limit |
+| `oom` | A program asks for memory forever | Record that the kernel killed a program, and keep recording |
+| `lies` | `/proc/meminfo` and `/proc/diskstats` hold nonsense | Leave those readings out |
+| `killed` | The recorder is killed mid-recording, as in a power cut | Keep what was saved, marked as not stopped cleanly |
+| `diskfull` | The history's disk fills up | Stop with the reason and a failing exit code |
+| `denied` | The history folder belongs to another user | Refuse with the reason, not claim it recorded |
+| `stranger` | Another user's program writes to disk | Say that program's disk use is unknown, not 0 |
+
+Every container runs as an ordinary user with no Linux capabilities, no network and no folders of this PC (except two
+read-only files for `lies`), and the lab checks that from inside each one. Root ignores file permissions, so a test run
+as root can pass where a real user would be refused.
+
+Containers share one Linux kernel, so failing hardware and kernel crashes need a virtual machine instead.
+
+`systemtrace record --seconds 60` makes such a recording on any machine, without the desktop app. On Linux it covers
+CPU, memory, disks, out-of-memory kills and per-program use; the GPU and the system journal aren't read yet.
+
+## Running on a Raspberry Pi (or any 64-bit ARM Linux)
+
+Publish a self-contained single file on your development machine; the Pi does not need .NET installed.
+
+```bash
+dotnet publish src/SystemTrace.Cli -c Release -r linux-arm64 --self-contained -p:PublishSingleFile=true -o publish/linux-arm64
+scp publish/linux-arm64/systemtrace pi@raspberrypi.local:~/
+ssh pi@raspberrypi.local 'chmod +x ~/systemtrace && ~/systemtrace info'
+```

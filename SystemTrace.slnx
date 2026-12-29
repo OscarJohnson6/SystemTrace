@@ -8,6 +8,9 @@
     <Project Path="src/SystemTrace.Storage/SystemTrace.Storage.csproj" />
     <Project Path="src/SystemTrace.Windows/SystemTrace.Windows.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/SystemTrace.Screenshots/SystemTrace.Screenshots.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SystemTrace.Core.Tests/SystemTrace.Core.Tests.csproj" />
     <Project Path="tests/SystemTrace.Desktop.Tests/SystemTrace.Desktop.Tests.csproj" />
