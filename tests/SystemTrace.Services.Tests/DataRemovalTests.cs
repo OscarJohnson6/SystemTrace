@@ -11,14 +11,16 @@ public sealed class DataRemovalTests : IDisposable
     public void DeletesOurFoldersNextToTheDefaultHistoryAndNothingElse()
     {
         var history = Path.Combine(_root.FullName, "history.db");
+        AddFile("history.db");
         AddFile("dumps", "a.dmp");
         AddFile("debugger", "1.0", "cdb.exe");
         AddFile("symbols", "nt.pdb");
         AddFile("mine", "keep.txt");
 
-        var deleted = DataRemoval.DeleteFolders(history, defaultPath: history);
+        var deleted = DataRemoval.DeleteAll(history, defaultPath: history);
 
-        Assert.Equal(3, deleted.Count);
+        Assert.Equal(4, deleted.Count);
+        Assert.False(File.Exists(history));
         Assert.Equal(["mine"], _root.GetDirectories().Select(d => d.Name));
     }
 
@@ -27,7 +29,7 @@ public sealed class DataRemovalTests : IDisposable
     {
         AddFile("dumps", "someone-elses.dmp");
 
-        var deleted = DataRemoval.DeleteFolders(
+        var deleted = DataRemoval.DeleteAll(
             Path.Combine(_root.FullName, "test.db"), defaultPath: Path.Combine(_root.FullName, "history.db"));
 
         Assert.Empty(deleted);

@@ -458,4 +458,40 @@ public sealed class HistoryStoreFirstOpenTests : IDisposable
             Assert.Equal(4, check.GetNotes().Count);
         }
     }
+
+    /// <summary>An empty folder left behind is harmless, so it must not make deleting the history look failed.</summary>
+    [Fact]
+    public void AFolderThatCantBeRemovedDoesntStopDeletingTheHistory()
+    {
+        var parent = Directory.CreateTempSubdirectory("systemtrace-folder-");
+        var folder = parent.CreateSubdirectory("data");
+        var path = Path.Combine(folder.FullName, "history.db");
+        HistoryStore.Open(path).Dispose();
+        var before = Environment.CurrentDirectory;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Environment.CurrentDirectory = folder.FullName; // Windows keeps a folder that a program is in.
+            }
+            else
+            {
+                File.SetUnixFileMode(parent.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
+
+            Assert.Equal([path], HistoryStore.DeleteDatabase(path));
+            Assert.False(File.Exists(path));
+            Assert.True(Directory.Exists(folder.FullName)); // Otherwise this test proves nothing.
+        }
+        finally
+        {
+            Environment.CurrentDirectory = before;
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(parent.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            parent.Delete(recursive: true);
+        }
+    }
 }

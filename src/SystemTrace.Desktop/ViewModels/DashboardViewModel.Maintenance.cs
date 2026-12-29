@@ -23,7 +23,7 @@ public sealed partial class DashboardViewModel
     /// <summary>Raised when the app should close; the App class owns closing the window.</summary>
     public event EventHandler? ShutdownRequested;
 
-    /// <summary>Set by "Delete all data": the App deletes the database after everything has closed it.</summary>
+    /// <summary>Set once "Delete all data" has deleted everything, so the App checks again after closing.</summary>
     public bool DeleteDataOnExit { get; private set; }
 
     public string HistoryPath => _historyPath;
@@ -66,22 +66,35 @@ public sealed partial class DashboardViewModel
         }
     }
 
+    /// <summary>How long "Delete all data" waits for running work, e.g. an administrator prompt nobody answers.</summary>
+    internal TimeSpan StopTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
     /// <summary>
-    /// Deletes the copied dumps, debugger and symbols, then closes the app and deletes the history database. The
-    /// database goes last, after the window has closed and recording has stopped, because it can't be deleted while open.
-    /// The folders go first, while the window can still say so if one is in use.
+    /// Stops everything that uses the history, deletes it all, then closes the app. It deletes while the window is still
+    /// open, so it can say so if something is in the way.
     /// </summary>
     [RelayCommand]
     private async Task DeleteAllDataAsync()
     {
         IsSettingsOpen = false;
+        Status = "Stopping what's running, then deleting everything...";
+        if (!await StopEverythingAsync())
+        {
+            Status = "Nothing was deleted, because something is still running, such as a crash dump analysis or an administrator prompt. Try again when it's done.";
+            OnSelectedRefreshChanged(SelectedRefresh); // Watch the logs again.
+            return;
+        }
+
         try
         {
-            await Task.Run(() => DataRemoval.DeleteFolders(_historyPath));
+            await DeleteAllFilesAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Status = $"Couldn't delete everything, so the history was kept: {ex.Message} Try again when no dump is being analyzed.";
+            Status = File.Exists(_historyPath)
+                ? $"Nothing was deleted: {ex.Message} Is SystemTrace open a second time?"
+                : $"The history was deleted, but not everything stored beside it: {ex.Message}";
+            OnSelectedRefreshChanged(SelectedRefresh);
             return;
         }
 
@@ -89,12 +102,65 @@ public sealed partial class DashboardViewModel
         ShutdownRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Called by the App after shutdown: deletes the database if the user asked for it.</summary>
+    // The window's own short reads, such as listing the recording that just ended, may still have the history open for a moment.
+    private async Task DeleteAllFilesAsync()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await Task.Run(() => DataRemoval.DeleteAll(_historyPath));
+                return;
+            }
+            catch (IOException) when (attempt < 15)
+            {
+                await Task.Delay(200);
+            }
+        }
+    }
+
+    /// <returns>False if something didn't stop in time.</returns>
+    private async Task<bool> StopEverythingAsync()
+    {
+        StopWatching();
+        SystemTab.RunScanCommand.Cancel();
+        AnalyzeDumpsCommand.Cancel();
+        var running = new[]
+        {
+            Recordings.StopRecordingCommand.ExecuteAsync(null),
+            SystemTab.RunScanCommand.ExecutionTask,
+            AnalyzeDumpsCommand.ExecutionTask,
+            RefreshCommand.ExecutionTask,
+        };
+        try
+        {
+            await Task.WhenAll(running.OfType<Task>()).WaitAsync(StopTimeout);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Called by the App after shutdown. Everything is gone by then, unless something small, such as a saved setting,
+    /// created the history again while the window was closing.
+    /// </summary>
     public void DeleteDataIfRequested()
     {
-        if (DeleteDataOnExit)
+        if (!DeleteDataOnExit)
+        {
+            return;
+        }
+
+        try
         {
             HistoryStore.DeleteDatabase(_historyPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The user's data is already deleted, and there's no window left to report an empty leftover in.
         }
     }
 }

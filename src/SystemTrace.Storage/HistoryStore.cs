@@ -660,7 +660,7 @@ public sealed class HistoryStore : IDisposable
     }
 
     /// <summary>
-    /// Deletes a history database and its SQLite side files (-wal, -shm), then the folder if that leaves it empty.
+    /// Deletes a history database and its SQLite side files (-wal, -shm), then the folder if that leaves it empty and it can be removed.
     /// The database must not be open. Nothing else in the folder is touched.
     /// </summary>
     /// <returns>The files that were deleted.</returns>
@@ -680,7 +680,14 @@ public sealed class HistoryStore : IDisposable
         var folder = Path.GetDirectoryName(fullPath);
         if (folder is not null && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
         {
-            Directory.Delete(folder);
+            try
+            {
+                Directory.Delete(folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not allowed, or in use: the history is gone, and an empty folder is harmless.
+            }
         }
 
         return deleted;

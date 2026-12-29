@@ -129,6 +129,7 @@ public sealed class Recorder : IDisposable
         }
 
         _stop?.Dispose();
+        _stop = null; // Closing twice does nothing the second time.
     }
 
     // ConfigureAwait(false) throughout: this loop must never need the UI thread, so a UI thread

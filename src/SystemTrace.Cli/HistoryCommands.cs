@@ -84,7 +84,16 @@ internal static class HistoryCommands
 
         if (everything)
         {
-            List<string> deleted = [.. DataRemoval.DeleteFolders(path), .. HistoryStore.DeleteDatabase(path)];
+            IReadOnlyList<string> deleted;
+            try
+            {
+                deleted = DataRemoval.DeleteAll(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return await FailAsync($"{(File.Exists(path) ? "Nothing was deleted" : "The history was deleted, but not everything beside it")}: {ex.Message} Close SystemTrace first if it's open.");
+            }
+
             Console.WriteLine(deleted.Count == 0 ? $"Nothing to delete at {path}." : $"Deleted: {string.Join(", ", deleted)}");
             return 0;
         }

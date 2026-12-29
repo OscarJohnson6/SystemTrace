@@ -228,6 +228,10 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
             await LoadScansAsync();
             ScanCompleted?.Invoke(this, EventArgs.Empty);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ScanStatus = "The scan was stopped, so nothing from it was saved.";
+        }
 #pragma warning disable CA1031 // The UI boundary: any failure is shown to the user instead of crashing the app.
         catch (Exception ex)
 #pragma warning restore CA1031

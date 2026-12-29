@@ -22,6 +22,8 @@ For 64-bit Windows 11. Windows 10 should work too, but hasn't been tested. There
 2. Unzip it and open `SystemTrace.exe`.
 3. Windows may say "Windows protected your PC", because the app isn't signed yet. Click **More info**, then **Run anyway**.
 
+To start it from the source code instead, see [For developers](#for-developers).
+
 ## What it does
 
 ### Explains problems in plain words
@@ -77,6 +79,12 @@ C# on .NET 10, with Avalonia for the window and SQLite for the history. With the
 
 ```powershell
 dotnet run --project src/SystemTrace.Desktop
+```
+
+To try things out without touching your own history, open it on a throwaway one:
+
+```powershell
+dotnet run --project src/SystemTrace.Desktop -- --history-db test.db
 ```
 
 - [Building, testing and packaging](docs/developing.md)
