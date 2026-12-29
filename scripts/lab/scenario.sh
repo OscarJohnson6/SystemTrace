@@ -42,6 +42,7 @@ case "$1" in
     echo "$(date -d '-100000 seconds' '+%F %T') upgrade linux-image-demo:amd64 6.11 6.12" > /var/log/dpkg.log
     $st events --since 7d --json > /out/events.json; echo "events exit code: $?"
     $st events --since 7d --json > /out/again.json # A second look must not count anything twice.
+    $st info | grep -qE "^Kernel: +$(uname -r | sed 's/[+.]/\\&/g')$" && echo "kernel version matches"
     $st problems --since 7d
     $st changes --since 7d
     chmod 000 $log # From here on this user may not read it.

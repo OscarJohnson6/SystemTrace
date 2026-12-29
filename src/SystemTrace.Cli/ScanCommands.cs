@@ -54,7 +54,7 @@ internal static class ScanCommands
         {
             if (entries.Count == 0)
             {
-                Console.WriteLine("No scans yet. Run: systemtrace scan");
+                Console.WriteLine(DeepScan.IsSupported ? "No scans yet. Run: systemtrace scan" : "No scans. The deep scan is only implemented on Windows so far.");
             }
 
             foreach (var entry in entries)

@@ -121,6 +121,7 @@ try {
             Assert $name "finds each problem once, and nothing else" ($seen -eq "applicationCrash viewer x1, diskError sdb x2, outOfMemory hungry x1, serviceFailure demo x1") $seen
             $counts = { param($x) "$(@($x.analysis.crashes).Count) $(($x.analysis.eventGroups | Sort-Object kind | ForEach-Object { $_.count }) -join ' ')" }
             Assert $name "counts nothing twice when read again" ((& $counts $e) -eq (& $counts $again)) (& $counts $again)
+            Assert $name "names the running kernel exactly" ($log -match "kernel version matches") "same as uname -r"
             Assert $name "explains them" ($log -match "The drive sdb had 2 errors" -and $log -match "Memory ran out once") "drive and memory"
             Assert $name "mentions the other errors too" ($log -match "2 other kinds of errors") "2 other kinds: the crash and the service"
             Assert $name "connects the kernel update to the crash" ($log -match "Installed in the week before: linux-image-demo") "linux-image-demo"

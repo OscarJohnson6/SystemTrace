@@ -25,7 +25,8 @@ public sealed class LinuxSystemInfoProvider : ISystemInfoProvider
                 "Linux",
                 osRelease.GetValueOrDefault("PRETTY_NAME") ?? osRelease.GetValueOrDefault("NAME"),
                 osRelease.GetValueOrDefault("VERSION_ID"),
-                Environment.OSVersion.Version.ToString(),
+                // .NET keeps only the digits, which turns "6.18.60+rpt-rpi-2712" into "6.18.60.2712".
+                (await ReadOrNullAsync("/proc/sys/kernel/osrelease", cancellationToken))?.Trim() ?? Environment.OSVersion.Version.ToString(),
                 RuntimeInformation.OSArchitecture.ToString()),
             new CpuInfo(
                 cpuInfoText is null ? null : ProcParsers.ParseCpuModel(cpuInfoText),
