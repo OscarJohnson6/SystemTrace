@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
 using SystemTrace.Core.Interfaces;
@@ -127,31 +126,6 @@ public sealed class LinuxEventLogProvider : IEventLogProvider
         return run.ExitCode == 0 ? null : (EventSourceStatus.Failed, $"journalctl failed: {run.Errors.Trim()}");
     }
 
-    private static async Task<(int ExitCode, string Output, string Errors)> RunAsync(IEnumerable<string> arguments, CancellationToken cancellationToken)
-    {
-        var start = new ProcessStartInfo("journalctl") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add("--no-pager");
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        // English messages and one date format, whatever this PC's language and time zone.
-        start.Environment["LC_ALL"] = "C";
-        start.Environment["TZ"] = "UTC";
-
-        using var process = Process.Start(start) ?? throw new Win32Exception();
-        try
-        {
-            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errors = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-            return (process.ExitCode, await output, await errors);
-        }
-        catch (OperationCanceledException)
-        {
-            process.Kill();
-            throw;
-        }
-    }
+    private static Task<(int ExitCode, string Output, string Errors)> RunAsync(IEnumerable<string> arguments, CancellationToken cancellationToken) =>
+        LinuxCommand.RunAsync("journalctl", ["--no-pager", .. arguments], cancellationToken);
 }

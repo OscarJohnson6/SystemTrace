@@ -25,6 +25,8 @@ public sealed class WindowsInventoryProvider : IInventoryProvider
         (InventoryCategory.Startup, "startup entries"),
     ];
 
+    public bool MarksMicrosoftParts => true;
+
     public InventorySnapshot Collect(string? systemVersion, IProgress<InventoryProgress>? progress, CancellationToken cancellationToken)
     {
         var items = new List<InventoryItem>();

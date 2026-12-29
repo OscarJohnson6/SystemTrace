@@ -63,7 +63,7 @@ A deep scan saves a dated list of your drivers, programs, services and startup e
 
 ## Linux
 
-In progress, and command line only for now. On systems with systemd, `systemtrace problems` explains crashes, failed services, full memory and drive errors from the system's log. On Debian-based systems, `systemtrace changes` lists installed and updated packages. It can also record the processor and its temperature, memory, disks and some graphics cards. The window, deep scans and crash file analysis don't work on Linux yet.
+In progress. The window and the command line both run on Linux: crashes, failed services, full memory and drive errors from the system's log (systemd), installed and updated packages (Debian-based systems), recordings, and deep scans of drivers, services and packages. The window has been tried in a container and on a Raspberry Pi, but not yet on a full desktop such as GNOME or KDE. Crash file analysis only works on Windows.
 See [running it on a Raspberry Pi](docs/developing.md#running-on-a-raspberry-pi-or-any-64-bit-arm-linux).
 
 ## For developers

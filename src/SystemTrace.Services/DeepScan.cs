@@ -53,7 +53,9 @@ public static class DeepScan
         }
 
         var system = (await platform.SystemInfo.GetSystemInfoAsync(cancellationToken)).OperatingSystem;
-        var systemVersion = $"{system.Name} {system.Version}".Trim();
+        // Linux names often end in the version already: "Debian GNU/Linux 13 (trixie)".
+        var systemVersion = system.Name?.Contains(system.Version ?? string.Empty, StringComparison.Ordinal) == true
+            ? system.Name : $"{system.Name} {system.Version}".Trim();
 
         var inventoryTask = Task.Run(() => provider.Collect(systemVersion, inventoryProgress, cancellationToken), cancellationToken);
         var dumpTask = options.AnalyzeDumps && platform.CrashDumps is not null

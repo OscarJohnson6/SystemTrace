@@ -47,7 +47,7 @@ public sealed record InventoryItem(
 /// The system as it was at one moment: drivers, programs, updates, services and startup entries. Saved scans form
 /// an archive, so "what was installed on Nov 3?" has an answer even after things are updated or removed.
 /// </summary>
-/// <param name="WindowsVersion">E.g. "Windows 11 Home 26H2 (build 26300.10075)".</param>
+/// <param name="WindowsVersion">The system's version, e.g. "Windows 11 Home 26H2 (build 26300.10075)". Named before Linux had scans; saved and exported files use the name.</param>
 /// <param name="Problems">Parts that couldn't be read and why, so a missing category isn't mistaken for "none installed".</param>
 public sealed record InventorySnapshot(
     DateTimeOffset TakenAt,

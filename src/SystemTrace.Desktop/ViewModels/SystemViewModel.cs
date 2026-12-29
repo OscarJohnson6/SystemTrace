@@ -51,7 +51,11 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
     public event EventHandler? ScanCompleted;
 
     [ObservableProperty]
-    public partial bool AnalyzeDumps { get; set; } = true;
+    public partial bool AnalyzeDumps { get; set; } = PlatformServices.Current.CrashDumps is not null;
+
+    public bool OffersDumpAnalysis { get; } = PlatformServices.Current.CrashDumps is not null;
+
+    public bool MarksMicrosoftParts { get; } = PlatformServices.Current.Inventory?.MarksMicrosoftParts == true;
 
     [ObservableProperty]
     public partial bool UseSymbolServer { get; set; } = true;
@@ -129,12 +133,15 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
 
     /// <summary>Hide Microsoft's own entries, which are most of the drivers and services.</summary>
     [ObservableProperty]
-    public partial bool HideMicrosoft { get; set; } = true;
+    public partial bool HideMicrosoft { get; set; } = PlatformServices.Current.Inventory?.MarksMicrosoftParts == true;
 
     public ObservableCollection<InventoryRow> Items { get; } = [];
 
     [ObservableProperty]
     public partial string ItemsSummary { get; set; } = string.Empty;
+
+    /// <summary>Raised after <see cref="Items"/> was filled, so the table can fit its columns to what is in them.</summary>
+    public event EventHandler? ItemsShown;
 
     private InventoryComparison? _shown;
 
@@ -275,7 +282,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
             + string.Concat(snapshot.Problems.Select(p => $"{Environment.NewLine}{p}"));
 
         // Windows' own components change version with every Windows update: counted, not listed.
-        var microsoft = comparison.Differences.Where(d => d.Kind == InventoryChangeKind.Changed && d.Item.IsMicrosoft).ToList();
+        var microsoft = comparison.Differences.Where(d => MarksMicrosoftParts && d.Kind == InventoryChangeKind.Changed && d.Item.IsMicrosoft).ToList();
         Differences.Clear();
         foreach (var d in comparison.Differences.Except(microsoft))
         {
@@ -333,15 +340,18 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
             hidden.Add("Microsoft's own");
         }
 
-        if (RunningOnly && CategoryHasState)
+        var anyStopped = all.Any(i => i.State is not null and not "Running");
+        if (RunningOnly && anyStopped)
         {
             hidden.Add("stopped ones");
         }
 
         ItemsSummary = $"Showing {shown.Count} of {all.Count}" + (hidden.Count == 0 ? "." : $" ({string.Join(" and ", hidden)} hidden).")
-            + (CategoryHasState
-                ? " Stopped is normal: Windows ships drivers for hardware this PC doesn't have, and many services only start when needed."
+            + (anyStopped
+                ? " Stopped is normal: many only start when needed, and some drivers are for hardware this PC doesn't have."
                 : string.Empty);
+
+        ItemsShown?.Invoke(this, EventArgs.Empty);
     }
 
     private static string Format(DateTimeOffset time) =>

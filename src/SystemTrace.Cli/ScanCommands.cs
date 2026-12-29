@@ -18,7 +18,7 @@ internal static class ScanCommands
         }
 
         var path = historyPath ?? HistoryStore.DefaultPath;
-        Console.WriteLine(noDumps
+        Console.WriteLine(noDumps || PlatformServices.Current.CrashDumps is null
             ? "Scanning drivers, programs, services and startup entries..."
             : "Scanning drivers, programs, services and startup entries, and analyzing new crash dumps at the same time...");
 
@@ -129,7 +129,7 @@ internal static class ScanCommands
         }
 
         // Windows' own drivers and services change version with every Windows update; count them rather than list them.
-        var microsoft = differences.Where(d => d.Kind == InventoryChangeKind.Changed && d.Item.IsMicrosoft).ToList();
+        var microsoft = differences.Where(d => PlatformServices.Current.Inventory?.MarksMicrosoftParts == true && d.Kind == InventoryChangeKind.Changed && d.Item.IsMicrosoft).ToList();
         foreach (var d in differences.Except(microsoft))
         {
             var what = InventoryDiff.Describe(d);

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -20,6 +21,7 @@ public sealed partial class MainWindow : Window
         base.OnDataContextChanged(e);
         if (DataContext is DashboardViewModel dashboard)
         {
+            dashboard.SystemTab.ItemsShown += (_, _) => HideEmptyColumns(dashboard.SystemTab.Items);
             dashboard.ChooseSavePath = name => ChooseSavePathAsync("Save SystemTrace export", name);
         }
     }
@@ -46,6 +48,33 @@ public sealed partial class MainWindow : Window
         });
 
         return file?.TryGetLocalPath();
+    }
+
+    /// <summary>
+    /// Leaves out columns that have nothing in them for the shown category, such as the publisher of a Linux driver, so the
+    /// names get the space. Here because grid columns can't bind to the ViewModel.
+    /// </summary>
+    private void HideEmptyColumns(ObservableCollection<InventoryRow> rows)
+    {
+        if (rows.Count == 0)
+        {
+            return; // Nothing matches the filter; the columns stay as they were.
+        }
+
+        foreach (var column in InventoryTable.Columns)
+        {
+            column.IsVisible = column.Header switch
+            {
+                "State" => rows.Any(r => r.State is not null),
+                "Version" => rows.Any(r => r.Version is not null),
+                "Publisher" => rows.Any(r => r.Publisher is not null),
+                "Date" => rows.Any(r => r.Date is not null),
+                "Size" => rows.Any(r => r.SizeBytes is not null),
+                "Start" => rows.Any(r => r.StartMode is not null),
+                "File" => rows.Any(r => r.Path is not null),
+                _ => true,
+            };
+        }
     }
 
     /// <summary>Gives a scrolling side the window's height, so its table can fill it, but never less than it needs.</summary>

@@ -57,6 +57,9 @@ Writes `artifacts/SystemTrace-<version>-win-x64.zip` with `SystemTrace.exe` (the
 command line). Each is one self-contained file: the other PC doesn't need .NET or anything else installed. They aren't
 code-signed yet, so Windows SmartScreen asks first ("More info", then "Run anyway").
 
+For Linux, `-Runtime linux-x64` (ordinary PCs) or `-Runtime linux-arm64` (a Raspberry Pi) writes a `.tar.gz` with the same two programs.
+A release contains all three.
+
 A `.sha256` file is written beside the zip. To check a download, compare it with
 `Get-FileHash SystemTrace-<version>-win-x64.zip`.
 
@@ -121,14 +124,22 @@ Builds the desktop app for Linux and runs it in a container with a made-up syste
 click around in it; `./scripts/lab/window.ps1 -Stop` removes it. It shows how the window looks and behaves, not how it
 does on a real desktop such as GNOME or KDE, and the hardware it lists is Docker's virtual machine.
 
+```powershell
+./scripts/lab/window.ps1 -Remote pi@raspberrypi.local
+```
+
+Runs the app on another Linux computer instead and shows that computer's window in the same page, so a Raspberry Pi needs
+no desktop. The container is only the screen, reached through the SSH connection. It needs a login with an SSH key
+(`-Key file` if it isn't the usual one), and puts its files in `~/systemtrace-window` there.
+
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 
-Publish a self-contained single file on your development machine; the Pi does not need .NET installed.
+Build the package on your development machine; the Pi doesn't need .NET or a desktop for the command line.
 
-```bash
-dotnet publish src/SystemTrace.Cli -c Release -r linux-arm64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/linux-arm64
-scp publish/linux-arm64/systemtrace pi@raspberrypi.local:~/
-ssh pi@raspberrypi.local 'chmod +x ~/systemtrace && ~/systemtrace info'
+```powershell
+./scripts/publish.ps1 -Runtime linux-arm64
+scp (Get-Item artifacts/SystemTrace-*-linux-arm64.tar.gz) pi@raspberrypi.local:
+ssh pi@raspberrypi.local "tar xzf SystemTrace-*-linux-arm64.tar.gz && SystemTrace/systemtrace-cli problems"
 ```
 
 Raspberry Pi OS keeps its log in memory and loses it at every restart, so crashes before the last start can't be seen there.

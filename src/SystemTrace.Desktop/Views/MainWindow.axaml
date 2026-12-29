@@ -53,10 +53,9 @@
         </ComboBox>
         <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center"
                     IsVisible="{Binding IsCustomRange}">
-          <TextBlock Text="Start:" VerticalAlignment="Center" />
-          <CalendarDatePicker SelectedDate="{Binding CustomStart}" Width="140" />
-          <TextBlock Text="End:" VerticalAlignment="Center" Margin="6,0,0,0" />
-          <CalendarDatePicker SelectedDate="{Binding CustomEnd}" Width="140" />
+          <CalendarDatePicker AutomationProperties.Name="Start" SelectedDate="{Binding CustomStart}" Width="140" />
+          <TextBlock Text="to" VerticalAlignment="Center" />
+          <CalendarDatePicker AutomationProperties.Name="End" SelectedDate="{Binding CustomEnd}" Width="140" />
           <Button Content="Apply" Classes="accent" Command="{Binding ApplyCustomRangeCommand}" IsEnabled="{Binding !IsBusy}" />
           <Button Content="Presets" Command="{Binding UsePresetRangesCommand}" ToolTip.Tip="Back to 7, 30, 90 days and all history" />
           <TextBlock Classes="critical" Text="{Binding RangeError}" VerticalAlignment="Center"
@@ -264,11 +263,11 @@
               <StackPanel Spacing="10">
                 <TextBlock Classes="heading" Text="Deep scan" Margin="0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                           Text="Saves a dated inventory of drivers (with versions), installed programs, services and startup entries, and shows what changed since the last scan. Takes about 10 seconds. Windows updates are listed on the dashboard." />
-                <CheckBox IsChecked="{Binding AnalyzeDumps}">
+                           Text="Saves a dated inventory of drivers (with versions), installed programs, services and startup entries, and shows what changed since the last scan. Takes about 10 seconds or less. Updates are listed on the dashboard." />
+                <CheckBox IsChecked="{Binding AnalyzeDumps}" IsVisible="{Binding OffersDumpAnalysis}">
                   <TextBlock TextWrapping="Wrap" Text="Also analyze new crash dumps at the same time (asks for administrator permission if there are new ones)" />
                 </CheckBox>
-                <CheckBox IsChecked="{Binding UseSymbolServer}" IsEnabled="{Binding AnalyzeDumps}">
+                <CheckBox IsChecked="{Binding UseSymbolServer}" IsVisible="{Binding OffersDumpAnalysis}" IsEnabled="{Binding AnalyzeDumps}">
                   <TextBlock TextWrapping="Wrap" Text="Let the debugger download Windows symbols from Microsoft" />
                 </CheckBox>
                 <Button Content="Run deep scan" Classes="accent" Command="{Binding RunScanCommand}" HorizontalAlignment="Left" />
@@ -360,12 +359,12 @@
                     <TextBox Grid.Column="2" Text="{Binding Filter}" PlaceholderText="Filter by name, publisher or file, e.g. Realtek or audio" />
                     <CheckBox Grid.Column="4" Content="Running only" IsChecked="{Binding RunningOnly}" IsVisible="{Binding CategoryHasState}"
                               ToolTip.Tip="Most installed drivers and services are stopped, which is normal; uncheck to see them all." />
-                    <CheckBox Grid.Column="6" Content="Hide Microsoft's own" IsChecked="{Binding HideMicrosoft}" />
+                    <CheckBox Grid.Column="6" Content="Hide Microsoft's own" IsVisible="{Binding MarksMicrosoftParts}" IsChecked="{Binding HideMicrosoft}" />
                   </Grid>
                   <TextBlock Grid.Row="1" Classes="muted" FontSize="12" Text="{Binding ItemsSummary}" TextWrapping="Wrap" />
                   <!-- A DataGrid: click a column header to sort by it, click again to reverse. Text columns sort by their
                        typed values (SortMemberPath), so dates sort as dates and sizes by bytes, not alphabetically. -->
-                  <DataGrid Grid.Row="2" ItemsSource="{Binding Items}" IsReadOnly="True" CanUserSortColumns="True" CanUserResizeColumns="True"
+                  <DataGrid Grid.Row="2" ItemsSource="{Binding Items}" x:Name="InventoryTable" IsReadOnly="True" CanUserSortColumns="True" CanUserResizeColumns="True"
                             GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                             ClipboardCopyMode="IncludeHeader" SelectionMode="Extended">
                     <DataGrid.Columns>

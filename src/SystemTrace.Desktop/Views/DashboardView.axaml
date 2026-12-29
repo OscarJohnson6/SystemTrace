@@ -72,7 +72,7 @@
                     <ItemsControl ItemsSource="{Binding DayDetails}" Margin="0,0,12,0">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:BarDetailRow">
-                          <Grid ColumnDefinitions="70,*,170,190" Margin="0,2">
+                          <Grid ColumnDefinitions="84,*,170,190" Margin="0,2">
                             <SelectableTextBlock Text="{Binding Count}" FontWeight="SemiBold" />
                             <SelectableTextBlock Grid.Column="1" Text="{Binding What}" TextWrapping="Wrap" Margin="0,0,12,0" />
                             <SelectableTextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding Source}" TextWrapping="Wrap" />

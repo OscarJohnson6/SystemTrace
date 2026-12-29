@@ -119,7 +119,7 @@ public sealed partial class InstallRow(
     public partial bool IsMarked { get; set; }
 }
 
-/// <param name="Count">How many times, or "Crash", "Installed", or "Again" for something that was already on the PC.</param>
+/// <param name="Count">How many times, or "Crash", "Installed", "Again" for something logged before, or "Logged" where new or not isn't known.</param>
 /// <param name="What">The kind and subject, e.g. "Hardware error: PCI Express Root Port (DEV_1234)".</param>
 /// <param name="Source">Where it was logged, e.g. "WHEA-Logger 17", so it can be found in Event Viewer.</param>
 /// <param name="When">The time, or the first and last time for a repeated event.</param>

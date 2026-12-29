@@ -43,6 +43,8 @@ internal sealed partial class SamplePc : IPlatform, ISystemInfoProvider, IInvent
     {
     }
 
+    public bool MarksMicrosoftParts => true;
+
     public InventorySnapshot Collect(string? systemVersion, IProgress<InventoryProgress>? progress, CancellationToken cancellationToken) =>
         NotInPictures<InventorySnapshot>();
 

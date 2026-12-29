@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using SystemTrace.Core.Interfaces;
 using SystemTrace.Core.Models;
 using SystemTrace.Linux.Events;
+using SystemTrace.Linux.Inventory;
 
 namespace SystemTrace.Linux;
 
@@ -17,7 +18,7 @@ public sealed class LinuxPlatform : IPlatform
 
     public IEventLogProvider Events { get; } = new LinuxEventLogProvider();
 
-    public IInventoryProvider? Inventory => null;
+    public IInventoryProvider Inventory { get; } = new LinuxInventoryProvider();
 
     public ICrashDumps? CrashDumps => null;
 

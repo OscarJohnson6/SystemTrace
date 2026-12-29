@@ -43,6 +43,23 @@ public sealed class LimitedSystemTests : IDisposable
         Assert.DoesNotContain("deep scan", app.InstallsHint + app.VerdictDetail, StringComparison.OrdinalIgnoreCase);
     });
 
+    [Fact]
+    public Task AllHistoryIsNeverShorterThanAnotherPeriod() => UiThread.RunAsync(async () =>
+    {
+        using var app = new DashboardViewModel(DatabasePath);
+        await app.RefreshCommand.ExecuteAsync(null);
+        var month = app.TimelineColumns;
+        app.SelectedWindow = app.WindowOptions.Single(o => o.Since == "all");
+        await UiThread.UntilAsync(() => app.TimelineTitle.Contains("all saved history", StringComparison.Ordinal), "all history being shown");
+
+        // Nothing went wrong in those three days, but they were recorded: "no records", then four days.
+        Assert.Equal(5, app.TimelineColumns.Count);
+        Assert.Equal(month.Count, app.TimelineColumns.Count);
+        Assert.True(app.TimelineColumns[0].NoRecords);
+        Assert.Contains("didn't go back further", app.TimelineColumns[0].Tooltip, StringComparison.Ordinal);
+        Assert.Equal(app.TimelineColumns[0].Tooltip, month[0].Tooltip);
+    });
+
     private sealed class LimitedSystem : IPlatform, ISystemInfoProvider, IConfigurationProvider, IEventLogProvider
     {
         public string Name => "Limited";
@@ -71,6 +88,6 @@ public sealed class LimitedSystemTests : IDisposable
             new(await GetSystemInfoAsync(cancellationToken), null, [], []);
 
         public Task<EventCollectionResult> CollectAsync(DateTimeOffset? since, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new EventCollectionResult(since, [], [new EventSourceResult("System", EventSourceStatus.Read, 0, null)]));
+            Task.FromResult(new EventCollectionResult(since, [], [new EventSourceResult("System", EventSourceStatus.Read, 0, null) { OldestRecord = DateTimeOffset.Now.AddDays(-3) }]));
     }
 }
