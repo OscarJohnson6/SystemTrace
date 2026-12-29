@@ -5,6 +5,12 @@
 Windows keeps records of every crash, error and update, but in places few people look and in words few people understand.
 SystemTrace collects them, keeps them after Windows throws them away, and explains them on one timeline.
 
+**Just want to use it?** [Download it](#download). **Have the source code?** Start the window with:
+
+```powershell
+dotnet run --project src/SystemTrace.Desktop
+```
+
 ![The dashboard: crashes, errors and installs of the last 30 days on one timeline](docs/images/dashboard.png)
 
 *The pictures show a made-up PC.*
@@ -21,8 +27,6 @@ For 64-bit Windows 11. Windows 10 should work too, but hasn't been tested. There
 1. Download the zip from the [latest release](https://github.com/OscarJohnson6/SystemTrace/releases/latest).
 2. Unzip it and open `SystemTrace.exe`.
 3. Windows may say "Windows protected your PC", because the app isn't signed yet. Click **More info**, then **Run anyway**.
-
-To start it from the source code instead, see [For developers](#for-developers).
 
 ## What it does
 
