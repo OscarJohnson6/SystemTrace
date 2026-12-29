@@ -23,7 +23,14 @@ public sealed record RecorderStatus(
     DateTimeOffset? LastSavedAt,
     int VerifiedSaved,
     string DatabasePath,
-    string? Error);
+    string? Error)
+{
+    /// <summary>The recording's number in the history; null if the history couldn't be opened.</summary>
+    public long? SessionId { get; init; }
+
+    /// <summary>When <see cref="Latest"/> was taken.</summary>
+    public DateTimeOffset? LatestAt { get; init; }
+}
 
 /// <summary>
 /// Samples hardware load at a fixed interval and saves it to the history in batches, so the minutes
@@ -130,11 +137,14 @@ public sealed class Recorder : IDisposable
         var count = 0;
         var verified = 0;
         IReadOnlyDictionary<string, double>? latest = null;
+        DateTimeOffset? latestAt = null;
         DateTimeOffset? savedAt = null;
+        long? sessionId = null;
         string? error = null;
 
         using var store = OpenOrReport();
         var session = store.StartRecordingSession(startedAt, Interval);
+        sessionId = session;
         Report(true, null);
 
         try
@@ -151,6 +161,7 @@ public sealed class Recorder : IDisposable
             {
                 var now = DateTimeOffset.Now;
                 latest = source.Sample();
+                latestAt = now;
                 buffer.Add(new MetricSample(now, latest));
                 count++;
 
@@ -227,7 +238,7 @@ public sealed class Recorder : IDisposable
         }
 
         void Report(bool recording, DateTimeOffset? stopped) =>
-            _progress?.Report(new RecorderStatus(recording, startedAt, stopped, count, latest, savedAt, verified, _historyPath, error));
+            _progress?.Report(new RecorderStatus(recording, startedAt, stopped, count, latest, savedAt, verified, _historyPath, error) { SessionId = sessionId, LatestAt = latestAt });
     }
 
     /// <summary>

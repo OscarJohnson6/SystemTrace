@@ -161,10 +161,33 @@ public sealed class HistoryStore : IDisposable
         ALTER TABLE events DROP COLUMN message;
         ALTER TABLE events DROP COLUMN data_json;
         """,
+
+        // 10: deep scans as each item once plus its changes; see ScanItems. MoveScans then moves what earlier scans hold.
+        """
+        CREATE TABLE inventory_items (
+            id INTEGER PRIMARY KEY,
+            category TEXT NOT NULL,
+            key TEXT NOT NULL,
+            copy INTEGER NOT NULL,
+            first_scan_id INTEGER NOT NULL REFERENCES inventory_snapshots (id),
+            json TEXT NOT NULL,
+            UNIQUE (category, key, copy)
+        );
+        CREATE TABLE inventory_changes (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES inventory_items (id),
+            scan_id INTEGER NOT NULL REFERENCES inventory_snapshots (id),
+            kind TEXT NOT NULL,
+            json TEXT
+        );
+        CREATE INDEX inventory_changes_by_item ON inventory_changes (item_id, scan_id);
+        """,
     ];
 
-    /// <summary>The migration after which the file can shrink.</summary>
-    private const int SharedTextsVersion = 9;
+    /// <summary>The last migration that leaves the file with a lot of free space.</summary>
+    private const int LastShrinkingVersion = 10;
+
+    private const int ScanItemsVersion = 10;
 
     private static readonly string[] EventParameterNames =
     [
@@ -475,6 +498,7 @@ public sealed class HistoryStore : IDisposable
 
     public SnapshotEntry SaveInventory(InventorySnapshot snapshot)
     {
+        using var transaction = _connection.BeginTransaction();
         using var command = _connection.CreateCommand();
         command.CommandText = """
             INSERT INTO inventory_snapshots (taken_utc_ticks, offset_minutes, json) VALUES ($ticks, $offset, $json);
@@ -482,8 +506,31 @@ public sealed class HistoryStore : IDisposable
             """;
         command.Parameters.AddWithValue("$ticks", snapshot.TakenAt.UtcTicks);
         command.Parameters.AddWithValue("$offset", (int)snapshot.TakenAt.Offset.TotalMinutes);
-        command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(snapshot, JsonOptions));
-        return new SnapshotEntry((long)command.ExecuteScalar()!, snapshot.TakenAt);
+        command.Parameters.AddWithValue("$json", string.Empty);
+        var id = (long)command.ExecuteScalar()!;
+        using var update = _connection.CreateCommand();
+        update.CommandText = "UPDATE inventory_snapshots SET json = $json WHERE id = $id";
+        update.Parameters.AddWithValue("$json", SaveScanItems(id, snapshot));
+        update.Parameters.AddWithValue("$id", id);
+        update.ExecuteNonQuery();
+        transaction.Commit();
+        return new SnapshotEntry(id, snapshot.TakenAt);
+    }
+
+    /// <returns>What to store with the scan itself: everything except the items, which <see cref="ScanItems"/> shares between scans.</returns>
+    private string SaveScanItems(long id, InventorySnapshot snapshot)
+    {
+        // Anything found in a category that otherwise failed stays with the scan: it's no basis for comparing later ones.
+        var partial = snapshot.Items.Where(i => snapshot.Unreadable.Contains(i.Category)).ToList();
+        new ScanItems(_connection, JsonOptions).Save(id, snapshot.Items.Except(partial), snapshot.Unreadable);
+        return JsonSerializer.Serialize(snapshot with { Items = partial }, JsonOptions);
+    }
+
+    /// <summary>How often an item was updated (version, start setting or file) from the first scan up to this one.</summary>
+    public Func<InventoryItem, int> GetUpdateCounts(long scanId)
+    {
+        var counts = new ScanItems(_connection, JsonOptions).UpdateCounts(scanId);
+        return item => counts.GetValueOrDefault(ScanItems.Identity(item));
     }
 
     /// <summary>Saved scans, oldest first, without loading their contents.</summary>
@@ -506,7 +553,13 @@ public sealed class HistoryStore : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = "SELECT json FROM inventory_snapshots WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
-        return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<InventorySnapshot>(json, JsonOptions) : null;
+        if (command.ExecuteScalar() is not string json || JsonSerializer.Deserialize<InventorySnapshot>(json, JsonOptions) is not { } scan)
+        {
+            return null;
+        }
+
+        var items = new ScanItems(_connection, JsonOptions).Load(id).Where(i => !scan.Unreadable.Contains(i.Category));
+        return scan with { Items = [.. scan.Items, .. items] };
     }
 
     // ---- Crash dump analyses ----
@@ -603,6 +656,45 @@ public sealed class HistoryStore : IDisposable
     }
 
     public long CountEvents() => Scalar("SELECT COUNT(*) FROM events");
+
+    public long CountEvents(DateTimeOffset before)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM events WHERE timestamp_utc_ticks < $before";
+        command.Parameters.AddWithValue("$before", before.UtcTicks);
+        return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>
+    /// Deletes every event from before a time. It's remembered (<see cref="EventsKeptFrom"/>), so they aren't collected
+    /// again from the Windows logs, and the graph shows that time as unknown instead of quiet.
+    /// </summary>
+    public void DeleteEvents(DateTimeOffset before)
+    {
+        using (var transaction = _connection.BeginTransaction())
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = """
+                DELETE FROM events WHERE timestamp_utc_ticks < $before;
+                DELETE FROM event_texts WHERE id NOT IN (
+                    SELECT data_id FROM events UNION SELECT message_id FROM events WHERE message_id IS NOT NULL);
+                DELETE FROM log_coverage WHERE to_utc_ticks <= $before;
+                UPDATE log_coverage SET from_utc_ticks = $before WHERE from_utc_ticks < $before;
+                """;
+            command.Parameters.AddWithValue("$before", before.UtcTicks);
+            command.ExecuteNonQuery();
+            SetSetting(EventsKeptFromSetting, before.UtcTicks.ToString(CultureInfo.InvariantCulture));
+            transaction.Commit();
+        }
+
+        Shrink();
+    }
+
+    private const string EventsKeptFromSetting = "events_kept_from";
+
+    /// <summary>Events from before this were deleted by the user; null if none ever were.</summary>
+    public DateTimeOffset? EventsKeptFrom =>
+        long.TryParse(GetSetting(EventsKeptFromSetting), NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
     // ---- Configuration snapshots ----
 
@@ -854,6 +946,51 @@ public sealed class HistoryStore : IDisposable
         return existed;
     }
 
+    public void DeleteAllRecordings()
+    {
+        using (var transaction = _connection.BeginTransaction())
+        {
+            Execute("DELETE FROM samples; DELETE FROM process_samples; DELETE FROM recording_sessions;");
+            transaction.Commit();
+        }
+
+        Shrink();
+    }
+
+    /// <summary>One recording's samples newer than a time (null for all), for following it while it runs.</summary>
+    public List<MetricSample> GetSamplesAfter(long sessionId, DateTimeOffset? after)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT utc_ticks, offset_minutes, values_json FROM samples WHERE utc_ticks > $after AND session_id = $session ORDER BY utc_ticks";
+        command.Parameters.AddWithValue("$after", after?.UtcTicks ?? 0);
+        command.Parameters.AddWithValue("$session", sessionId);
+        using var reader = command.ExecuteReader();
+        var result = new List<MetricSample>();
+        while (reader.Read())
+        {
+            result.Add(new MetricSample(ReadTime(reader, 0, 1), PackedJson.Read<Dictionary<string, double>>(reader, 2) ?? []));
+        }
+
+        return result;
+    }
+
+    /// <summary>The same for its programs.</summary>
+    public List<ProcessSample> GetProcessSamplesAfter(long sessionId, DateTimeOffset? after)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT utc_ticks, offset_minutes, json FROM process_samples WHERE utc_ticks > $after AND session_id = $session ORDER BY utc_ticks";
+        command.Parameters.AddWithValue("$after", after?.UtcTicks ?? 0);
+        command.Parameters.AddWithValue("$session", sessionId);
+        using var reader = command.ExecuteReader();
+        var result = new List<ProcessSample>();
+        while (reader.Read())
+        {
+            result.Add(new ProcessSample(ReadTime(reader, 0, 1), PackedJson.Read<List<ProcessUsage>>(reader, 2) ?? []));
+        }
+
+        return result;
+    }
+
     public long CountSamples() => Scalar("SELECT COUNT(*) FROM samples");
 
     public void SaveProcessSamples(long sessionId, IReadOnlyCollection<ProcessSample> samples)
@@ -920,7 +1057,7 @@ public sealed class HistoryStore : IDisposable
                 $"{DatabasePath} was created by a newer SystemTrace (schema {version}); this version understands up to {Migrations.Length}.");
         }
 
-        var shrinks = version is > 0 and < SharedTextsVersion;
+        var shrinks = version is > 0 and < LastShrinkingVersion;
         while (version < Migrations.Length)
         {
             // BeginTransaction takes the write lock, waiting for anyone else who has it. Read the version again once
@@ -932,6 +1069,11 @@ public sealed class HistoryStore : IDisposable
             {
                 Execute(Migrations[version]);
                 version++;
+                if (version == ScanItemsVersion)
+                {
+                    MoveScans();
+                }
+
                 Execute(string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {version};"));
             }
 
@@ -940,14 +1082,48 @@ public sealed class HistoryStore : IDisposable
 
         if (shrinks)
         {
-            try
+            Shrink();
+        }
+    }
+
+    // Deleting only marks space as free for later; this gives it back to the disk.
+    private void Shrink()
+    {
+        try
+        {
+            Execute("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+        catch (SqliteException)
+        {
+            // In use by another connection, or no room for the copy it makes. The history works the same, just larger.
+        }
+    }
+
+    // Needs the comparison code, so it can't be SQL like the other steps. Runs in the migration's transaction.
+    private void MoveScans()
+    {
+        var ids = new List<long>();
+        using (var command = _connection.CreateCommand())
+        {
+            command.CommandText = "SELECT id FROM inventory_snapshots ORDER BY id";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
             {
-                Execute("VACUUM;"); // The repeated texts are gone, but only this gives their space back to the disk.
+                ids.Add(reader.GetInt64(0));
             }
-            catch (SqliteException)
-            {
-                // In use by another connection, or no room for the copy it makes. The history works the same, just larger.
-            }
+        }
+
+        foreach (var id in ids)
+        {
+            using var read = _connection.CreateCommand();
+            read.CommandText = "SELECT json FROM inventory_snapshots WHERE id = $id";
+            read.Parameters.AddWithValue("$id", id);
+            var snapshot = JsonSerializer.Deserialize<InventorySnapshot>((string)read.ExecuteScalar()!, JsonOptions)!;
+            using var write = _connection.CreateCommand();
+            write.CommandText = "UPDATE inventory_snapshots SET json = $json WHERE id = $id";
+            write.Parameters.AddWithValue("$id", id);
+            write.Parameters.AddWithValue("$json", SaveScanItems(id, snapshot));
+            write.ExecuteNonQuery();
         }
     }
 

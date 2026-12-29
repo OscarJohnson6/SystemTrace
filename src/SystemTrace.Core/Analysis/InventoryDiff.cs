@@ -64,7 +64,8 @@ public static partial class InventoryDiff
         return string.Join("; ", parts);
     }
 
-    private static bool Differs(InventoryItem a, InventoryItem b) =>
+    /// <summary>Changed in a way a person would call an update; see <see cref="Compare"/>.</summary>
+    public static bool Differs(InventoryItem a, InventoryItem b) =>
         !Same(a.Version, b.Version) || !Same(a.Setting, b.Setting) || !Same(ComparablePath(a), ComparablePath(b));
 
     /// <summary>

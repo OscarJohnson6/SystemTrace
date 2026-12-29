@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SystemTrace.Services;
@@ -5,10 +6,12 @@ using SystemTrace.Storage;
 
 namespace SystemTrace.Desktop.ViewModels;
 
-// Auto refresh: when Windows logs something SystemTrace collects, the lists update by themselves.
+public sealed record RefreshOption(string Label, int Seconds);
+
+// Auto refresh: a running recording's graphs, and the lists when Windows logs something SystemTrace collects.
 public sealed partial class DashboardViewModel
 {
-    private const string AutoRefreshSetting = "ui.auto_refresh";
+    private const string AutoRefreshSetting = "ui.refresh_seconds";
 
     private IDisposable? _logWatcher;
     private SignalThrottle? _autoRefreshThrottle;
@@ -19,25 +22,30 @@ public sealed partial class DashboardViewModel
     // Events were stored but not shown, because something else was loading.
     private bool _unshownEvents;
 
-    /// <summary>Off by default: each update costs about half a second of work on one processor core.</summary>
+    public IReadOnlyList<RefreshOption> RefreshOptions { get; } =
+        [new("Off", 0), new("Every 2 seconds", 2), new("Every 10 seconds", 10), new("Every minute", 60)];
+
+    /// <summary>
+    /// Off by default. For the logs this is the shortest time between updates, not a timer: Windows says when there is
+    /// something new, so nothing is read again while nothing happens.
+    /// </summary>
     [ObservableProperty]
-    public partial bool AutoRefresh { get; set; }
+    public partial RefreshOption SelectedRefresh { get; set; }
 
-    /// <summary>False where the system's logs can't be watched, which hides the setting.</summary>
-    public bool CanAutoRefresh { get; } = PlatformServices.CanWatchEvents;
-
-    partial void OnAutoRefreshChanged(bool value)
+    partial void OnSelectedRefreshChanged(RefreshOption value)
     {
         if (!_loadingSettings)
         {
-            _ = TryWriteAsync(store => store.SetSetting(AutoRefreshSetting, value ? "1" : "0"));
+            _ = TryWriteAsync(store => store.SetSetting(AutoRefreshSetting, value.Seconds.ToString(CultureInfo.InvariantCulture)));
         }
 
         StopWatching();
-        if (value)
+        var interval = TimeSpan.FromSeconds(value.Seconds);
+        Recordings.LiveInterval = value.Seconds == 0 ? null : interval;
+        if (value.Seconds > 0)
         {
             var throttle = new SignalThrottle(
-                () => Dispatcher.UIThread.InvokeAsync(QuietRefreshAsync), settle: TimeSpan.FromSeconds(1), minimumGap: TimeSpan.FromSeconds(10));
+                () => Dispatcher.UIThread.InvokeAsync(QuietRefreshAsync), settle: TimeSpan.FromSeconds(1), minimumGap: interval);
             _autoRefreshThrottle = throttle;
             _logWatcher = PlatformServices.WatchEvents(throttle.Signal);
             if (_initialized)

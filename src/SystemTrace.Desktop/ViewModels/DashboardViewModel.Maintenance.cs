@@ -45,6 +45,8 @@ public sealed partial class DashboardViewModel
     private void OpenSettings()
     {
         DataToDelete = string.Join(Environment.NewLine, DataRemoval.Folders(_historyPath).Prepend(_historyPath));
+        HistorySize = SizeText();
+        (CleanupQuestion, CleanupResult) = (null, null);
         IsSettingsOpen = true;
     }
 

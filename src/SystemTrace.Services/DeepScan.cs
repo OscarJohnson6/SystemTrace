@@ -24,7 +24,11 @@ public sealed record DeepScanResult(
     DumpAnalysisRun? Dumps);
 
 /// <summary>A saved scan and how it differs from the scan before it.</summary>
-public sealed record InventoryComparison(SnapshotEntry Entry, InventorySnapshot Snapshot, SnapshotEntry? Previous, IReadOnlyList<InventoryDifference> Differences);
+public sealed record InventoryComparison(SnapshotEntry Entry, InventorySnapshot Snapshot, SnapshotEntry? Previous, IReadOnlyList<InventoryDifference> Differences)
+{
+    /// <summary>How often an item was updated since the first scan, this one included.</summary>
+    public Func<InventoryItem, int> UpdateCount { get; init; } = _ => 0;
+}
 
 /// <summary>
 /// The deep scan: saves an inventory of the system (drivers, programs, updates, services, startup entries) and, at
@@ -122,7 +126,7 @@ public static class DeepScan
 
         // Windows updates were collected by early scans only; comparing them with later scans would show them all removed.
         var skip = snapshot.Unreadable.Concat(previous.Unreadable).Append(InventoryCategory.WindowsUpdate).ToHashSet();
-        return new InventoryComparison(entries[index], snapshot, previousEntry, InventoryDiff.Compare(previous, snapshot, skip));
+        return new InventoryComparison(entries[index], snapshot, previousEntry, InventoryDiff.Compare(previous, snapshot, skip)) { UpdateCount = store.GetUpdateCounts(id) };
     }
 
     [SupportedOSPlatform("windows")]

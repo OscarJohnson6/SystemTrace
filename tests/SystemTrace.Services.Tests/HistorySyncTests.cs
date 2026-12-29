@@ -48,6 +48,20 @@ public sealed class HistorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task EventsTheUserDeletedAreNotCollectedAgain()
+    {
+        using var store = Open();
+        store.ImportEvents([Event(Now.AddDays(-200))]);
+        store.DeleteEvents(Now.AddDays(-90));
+
+        var provider = new FakeProvider(new EventSourceResult(LogCoverage.CrashLog, EventSourceStatus.Read, 0, null) { OldestRecord = Now.AddDays(-300) });
+        await HistorySync.SyncAsync(store, provider, default);
+
+        Assert.Equal(Now.AddDays(-90), provider.AskedSince);
+        Assert.Equal(Now.AddDays(-90), Assert.Single(store.GetLogCoverage()).From);
+    }
+
+    [Fact]
     public async Task ALogThatCouldNotBeReadIsNotCountedAsCovered()
     {
         using var store = Open();
@@ -69,7 +83,12 @@ public sealed class HistorySyncTests : IDisposable
     {
         public string CatalogVersion => "1";
 
-        public Task<EventCollectionResult> CollectAsync(DateTimeOffset? since, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new EventCollectionResult(since, [], [source]));
+        public DateTimeOffset? AskedSince { get; private set; }
+
+        public Task<EventCollectionResult> CollectAsync(DateTimeOffset? since, CancellationToken cancellationToken = default)
+        {
+            AskedSince = since;
+            return Task.FromResult(new EventCollectionResult(since, [], [source]));
+        }
     }
 }

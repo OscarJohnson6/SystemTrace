@@ -72,9 +72,6 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     private readonly Recorder? _recorder;
 
-    // Which session in the list is the one being recorded.
-    private DateTimeOffset? _runningSince;
-
     [ObservableProperty]
     public partial bool CanRecord { get; set; }
 
@@ -109,14 +106,9 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     private void ShowRecorderStatus(RecorderStatus status)
     {
-        // A recording just ended: list it.
-        if (IsRecording && !status.IsRecording)
-        {
-            _ = LoadSessionsAsync();
-        }
-
+        var ended = IsRecording && !status.IsRecording;
         IsRecording = status.IsRecording;
-        _runningSince = status.IsRecording ? status.StartedAt : null;
+        _ = ended ? FinishFollowingAsync() : status.IsRecording ? FollowAsync(status) : Task.CompletedTask;
         if (status.StartedAt is not { } started)
         {
             return;
@@ -129,14 +121,14 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             var saved = status.LastSavedAt is { } at
                 ? $" {status.VerifiedSaved} verified on disk as of {at.LocalDateTime:HH:mm:ss}."
                 : " Not saved yet (saves every 10 s).";
-            RecordingStatus = $"Recording since {started.LocalDateTime:HH:mm:ss}: {status.SampleCount} samples over {Duration(elapsed)}.{saved}"
+            RecordingStatus = $"Recording #{status.SessionId} since {started.LocalDateTime:HH:mm:ss}: {status.SampleCount} samples over {Duration(elapsed)}.{saved}"
                 + (status.Latest is { } latest ? $"{Environment.NewLine}Latest: {DescribeSample(latest)}" : string.Empty);
         }
         else
         {
             var stopped = status.StoppedAt ?? DateTimeOffset.Now;
             RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
-                + $" Recorded {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
+                + $" Recording #{status.SessionId} has {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
                 + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {DisplayPath.Shorten(status.DatabasePath)}.";
         }
     }
@@ -254,12 +246,13 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         foreach (var session in sessions.OrderByDescending(s => s.StartedAt))
         {
             var length = (session.StoppedAt ?? session.StartedAt + (session.Interval * session.SampleCount)) - session.StartedAt;
+            var running = session.Id == _runningId;
             var end = session.StoppedAt is null ? "ended without stopping" : "stopped normally";
             Sessions.Add(new SessionItem(
                 $"#{session.Id}  {Format(session.StartedAt)}",
-                string.Create(CultureInfo.InvariantCulture, $"{Duration(length)}, {session.SampleCount} samples, {end}"),
+                running ? "Recording now" : string.Create(CultureInfo.InvariantCulture, $"{Duration(length)}, {session.SampleCount} samples, {end}"),
                 session,
-                canDelete: session.StoppedAt is not null || session.StartedAt != _runningSince));
+                canDelete: session.StoppedAt is not null || session.Id != _runningId));
         }
 
         HasSessions = Sessions.Count > 0;
@@ -300,13 +293,20 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             return;
         }
 
-        // Also when it's shown as the minutes before a crash: its samples are gone either way.
+        await ShowNothingAsync();
+        Heading = $"Recording #{item.Id} was deleted";
+    }
+
+    /// <summary>After deleting recordings. What's shown may have been one, also as the minutes before a crash.</summary>
+    public async Task ShowNothingAsync()
+    {
         _shown = null;
+        _displayedId = null;
         CanExport = false;
         SelectedSession = null;
-        Heading = $"Recording #{item.Id} was deleted";
+        Heading = "Recordings";
         Subheading = "Select a recording on the left.";
-        Show([], item.Session.Interval, null);
+        Show([], TimeSpan.FromSeconds(1), null);
         ShowProcesses([]);
         await LoadSessionsAsync();
     }
@@ -320,10 +320,21 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
             return (store.GetSamples(session.StartedAt, to), RecordingExporter.HardwareAt(store, session.StartedAt), store.GetProcessSamples(session.StartedAt, to));
         });
 
+        if (session.Id == _runningId)
+        {
+            // Read again from the start by the next redraw.
+            (_saved, _savedProcesses, _displayedId, _displayedHardware, _lastDrawn) = ([], [], session.Id, hardware, DateTimeOffset.MinValue);
+        }
+
+        _displayedId = session.Id;
         _shown = RecordingExportRequest.ForSession(session);
         CanExport = samples.Count > 0;
         Heading = $"Recording #{session.Id}, {Format(session.StartedAt)}";
-        Subheading = samples.Count == 0
+        Subheading = session.Id == _runningId
+            ? LiveInterval is null
+                ? "Recording now. The graphs appear when it stops; turn on auto refresh in Settings to watch them live."
+                : "Recording now. The graphs appear with the first samples."
+            : samples.Count == 0
             ? session.SampleCount == 0
                 ? "Nothing was recorded: it stopped before the first sample."
                 : "This recording's samples are gone: versions before 1.4.2 deleted them after 24 hours."
@@ -351,6 +362,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         SelectedSession = null;
         _showingCrash = false;
 
+        _displayedId = null;
         _shown = context is null ? null : RecordingExportRequest.ForCrash(detectedAt, crashDescription, context, interval);
         CanExport = _shown is not null;
         Heading = $"Before the {crashDescription.ToLowerInvariant()} recorded at {Format(detectedAt)}";
@@ -373,13 +385,16 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     private void Show(IReadOnlyList<MetricSample> samples, TimeSpan interval, ConfigurationSnapshot? hardware)
     {
-        Charts.Clear();
-        Summary.Clear();
         HasData = samples.Count > 0;
         if (!HasData)
         {
+            Charts.Clear();
+            Summary.Clear();
             return;
         }
+
+        var charts = new List<MetricChartItem>();
+        var rows = new List<SummaryRow>();
 
         var summaries = RecordingAnalysis.Summarize(samples, interval).Where(m => MetricContext.Applies(m, hardware)).ToList();
         var start = samples[0].Timestamp.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
@@ -393,12 +408,12 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
             // With a known total (VRAM), the chart's top is the total, so a line at the top means full.
             var maximum = m.Display.IsPercent ? 100 : context.Total ?? Math.Max(m.Max * 1.15, 1);
-            Charts.Add(new MetricChartItem(context.Label, context.Stats, values, maximum, Palette[colorIndex++ % Palette.Length], start, end));
+            charts.Add(new MetricChartItem(context.Label, context.Stats, values, maximum, Palette[colorIndex++ % Palette.Length], start, end));
         }
 
         foreach (var m in summaries)
         {
-            Summary.Add(new SummaryRow(
+            rows.Add(new SummaryRow(
                 MetricContext.Describe(m, hardware).Label,
                 Value(m.Min, m.Display),
                 Value(m.Average, m.Display),
@@ -406,6 +421,9 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
                 m.MaxAt.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                 m.Display.IsPercent ? Duration(m.TimeAtOrAboveHigh) : "-"));
         }
+
+        Update(Charts, charts);
+        Update(Summary, rows);
     }
 
     private static string Value(double value, MetricDisplay display) => MetricContext.Value(value, display);
@@ -437,10 +455,10 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 
     private void ShowProcesses(List<ProcessSample> samples)
     {
-        Processes.Clear();
+        var rows = new List<ProcessRow>();
         foreach (var p in ProcessAnalysis.Summarize(samples))
         {
-            Processes.Add(new ProcessRow(
+            rows.Add(new ProcessRow(
                 p.Name,
                 p.AverageCpuPercent,
                 p.PeakCpuPercent,
@@ -452,6 +470,7 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
                 p.PeakGpuDedicatedBytes));
         }
 
+        Update(Processes, rows);
         HasProcesses = Processes.Count > 0;
         ProcessesNote = HasProcesses
             ? string.Create(CultureInfo.InvariantCulture, $"{samples.Count} readings, one every {Recorder.ProcessInterval.TotalSeconds:0} s. ")

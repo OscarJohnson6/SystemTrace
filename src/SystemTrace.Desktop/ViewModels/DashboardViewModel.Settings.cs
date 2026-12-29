@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SystemTrace.Services;
@@ -63,13 +64,14 @@ public sealed partial class DashboardViewModel
     private void LoadSettings()
     {
         _loadingSettings = true;
+        SelectedRefresh = RefreshOptions[0]; // Only here: set anywhere else, the default would be saved over the user's choice.
         try
         {
             using var store = HistoryStore.Open(_historyPath);
             ThemeIndex = Enum.TryParse<AppTheme>(store.GetSetting(ThemeSetting), out var theme) ? (int)theme : 0;
             _crashFilesChoice = store.GetSetting(CrashFilesSetting) switch { "1" => true, "0" => false, _ => null };
             ShowCrashFiles = _crashFilesChoice ?? false;
-            AutoRefresh = CanAutoRefresh && store.GetSetting(AutoRefreshSetting) == "1";
+            SelectedRefresh = RefreshOptions.FirstOrDefault(o => o.Seconds.ToString(CultureInfo.InvariantCulture) == store.GetSetting(AutoRefreshSetting)) ?? RefreshOptions[0];
         }
 #pragma warning disable CA1031 // Settings that can't be read mean the defaults; the first refresh reports the problem.
         catch (Exception)

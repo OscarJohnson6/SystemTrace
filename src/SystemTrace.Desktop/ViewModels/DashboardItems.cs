@@ -79,11 +79,11 @@ public sealed partial class InstallFilter(string label, IReadOnlyList<Core.Model
 
 /// <summary>One row of "Installed and updated".</summary>
 /// <param name="lead">e.g. "2 days before a crash"; null when no crash followed within a week.</param>
-/// <param name="earlier">Which version it replaced, or that none was recorded.</param>
+/// <param name="earlier">Which version it replaced, or when it was first seen.</param>
 /// <param name="what">What it is in plain words; null when SystemTrace doesn't know.</param>
 /// <param name="others">The rest of the same installer run, e.g. the other 26 packages of an SDK install.</param>
 public sealed partial class InstallRow(
-    DateTimeOffset at, string when, string name, string? lead, string type, string version, string earlier, string? what, string details, IReadOnlyList<string> others) : ObservableObject
+    DateTimeOffset at, string when, string name, string? lead, string type, string? version, string earlier, string? what, string details, IReadOnlyList<string> others) : ObservableObject
 {
     public DateTimeOffset At { get; } = at;
 
@@ -97,7 +97,10 @@ public sealed partial class InstallRow(
 
     public string Type { get; } = type;
 
-    public string Version { get; } = version;
+    /// <summary>Null when Windows doesn't log one, as for drivers and services; then only <see cref="Earlier"/> is shown.</summary>
+    public string? Version { get; } = version;
+
+    public bool HasVersion => Version is not null;
 
     public string Earlier { get; } = earlier;
 

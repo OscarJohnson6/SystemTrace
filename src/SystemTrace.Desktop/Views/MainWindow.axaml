@@ -406,8 +406,11 @@
 
     <!-- Settings: how the app looks, and its data. Each data option says exactly what it removes. -->
     <Border Background="#80000000" IsVisible="{Binding IsSettingsOpen}">
-      <Border Classes="card" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <StackPanel Spacing="12">
+      <Border Classes="card" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,16">
+        <DockPanel>
+          <Button DockPanel.Dock="Bottom" Content="Done" Command="{Binding CloseSettingsCommand}" HorizontalAlignment="Right" Margin="0,12,0,0" />
+          <ScrollViewer>
+        <StackPanel Spacing="12" Margin="0,0,14,0">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="heading" Text="Settings" Margin="0" />
             <SelectableTextBlock Grid.Column="1" Classes="muted" Text="{Binding VersionText}" VerticalAlignment="Center" />
@@ -426,15 +429,34 @@
             <ToggleSwitch Grid.Column="1" IsChecked="{Binding ShowCrashFiles}" OnContent="" OffContent="" MinWidth="0" Margin="12,0,0,0"
                           VerticalAlignment="Center" AutomationProperties.Name="Crash files on the dashboard" />
           </Grid>
-          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding CanAutoRefresh}">
+          <Grid ColumnDefinitions="*,Auto">
             <StackPanel>
               <TextBlock FontWeight="SemiBold" Text="Auto refresh" />
               <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="Updates the lists within seconds when Windows logs something new, at most every 10 seconds. Costs almost nothing while nothing happens." />
+                         Text="Redraws the graphs of a running recording, and updates the lists when Windows logs something new." />
             </StackPanel>
-            <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoRefresh}" OnContent="" OffContent="" MinWidth="0" Margin="12,0,0,0"
-                          VerticalAlignment="Center" AutomationProperties.Name="Auto refresh" />
+            <ComboBox Grid.Column="1" MinWidth="170" Margin="12,0,0,0" ItemsSource="{Binding RefreshOptions}" SelectedItem="{Binding SelectedRefresh}"
+                      VerticalAlignment="Center" AutomationProperties.Name="Auto refresh" DisplayMemberBinding="{Binding Label, x:DataType=vm:RefreshOption}" />
           </Grid>
+          <Border Height="1" Background="{DynamicResource CardBorderBrush}" />
+          <StackPanel Spacing="4">
+            <TextBlock FontWeight="SemiBold" Text="Delete old events or recordings" />
+            <TextBlock Classes="muted" Text="{Binding HistorySize}" TextWrapping="Wrap" />
+            <WrapPanel Margin="0,4,0,0">
+              <ComboBox MinWidth="170" Margin="0,0,8,0" ItemsSource="{Binding AgeOptions}" SelectedItem="{Binding SelectedAge}"
+                        AutomationProperties.Name="Age of the events to delete" DisplayMemberBinding="{Binding Label, x:DataType=vm:AgeOption}" />
+              <Button Content="Delete events..." Command="{Binding AskDeleteEventsCommand}" Margin="0,0,8,0" />
+              <Button Content="Delete all recordings..." Command="{Binding AskDeleteRecordingsCommand}" />
+            </WrapPanel>
+            <StackPanel IsVisible="{Binding IsConfirmingCleanup}" Spacing="6" Margin="0,4,0,0">
+              <TextBlock Text="{Binding CleanupQuestion}" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Yes, delete" Command="{Binding ConfirmCleanupCommand}" Foreground="{DynamicResource CriticalBrush}" />
+                <Button Content="Keep" Command="{Binding CancelCleanupCommand}" />
+              </StackPanel>
+            </StackPanel>
+            <TextBlock Text="{Binding CleanupResult}" TextWrapping="Wrap" IsVisible="{Binding CleanupResult, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          </StackPanel>
           <Border Height="1" Background="{DynamicResource CardBorderBrush}" />
           <StackPanel Spacing="4">
             <TextBlock FontWeight="SemiBold" Text="Clear all resolutions and ignores" />
@@ -451,8 +473,9 @@
             <Button Content="Close and delete all data" Command="{Binding DeleteAllDataCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                     Foreground="{DynamicResource CriticalBrush}" />
           </StackPanel>
-          <Button Content="Done" Command="{Binding CloseSettingsCommand}" HorizontalAlignment="Right" />
         </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
     </Border>
 

@@ -147,7 +147,7 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
-    public void AHistoryFromBeforeSharedTextsKeepsEveryEventAndSample()
+    public void AHistoryFromBeforeSharedStorageKeepsEveryEventSampleAndScan()
     {
         DiagnosticEvent Event(long record, string? message, string value) =>
             new("p", "System", 17, Time.AddSeconds(record), EventSeverity.Warning, EventKind.HardwareError)
@@ -174,15 +174,22 @@ public sealed class HistoryStoreTests : IDisposable
                 ALTER TABLE events DROP COLUMN message_id;
                 ALTER TABLE events DROP COLUMN data_id;
                 DROP TABLE event_texts;
+                DROP TABLE inventory_changes;
+                DROP TABLE inventory_items;
+                INSERT INTO inventory_snapshots VALUES (1, 638000000000000000, 0, $scan1), (2, 638000000000000001, 0, $scan2);
                 INSERT INTO samples VALUES (1, 638000000000000000, 0, '{"cpu.total.utilization_percent":18.784685212373734}');
                 PRAGMA user_version = 8;
                 """;
+            const string Scan = """{"takenAt":"2026-11-01T00:00:00+00:00","windowsVersion":"W","items":[{"category":"Driver","key":"gpu","name":"gpu","version":"1"}],"problems":[],"unreadable":[]}""";
+            command.Parameters.AddWithValue("$scan1", Scan);
+            command.Parameters.AddWithValue("$scan2", Scan.Replace("\"version\":\"1\"", "\"version\":\"2\"", StringComparison.Ordinal));
             command.ExecuteNonQuery();
         }
 
         using var upgraded = HistoryStore.Open(DatabasePath);
         Assert.Equal(events.Select(e => (e.RecordId, e.Message, e.Data["a"])), upgraded.GetEvents().Select(e => (e.RecordId, e.Message, e.Data["a"])));
         Assert.Equal(0, upgraded.ImportEvents(events));
+        Assert.Equal(["1", "2"], new long[] { 1, 2 }.Select(id => Assert.Single(upgraded.LoadInventory(id)!.Items).Version));
         Assert.Equal(18.784685212373734, Assert.Single(upgraded.GetSamples(DateTimeOffset.MinValue, DateTimeOffset.MaxValue)).Values[MetricNames.CpuTotal]);
     }
 
@@ -277,6 +284,60 @@ public sealed class HistoryStoreTests : IDisposable
         var loaded = store.LoadInventory(saved.Id)!;
         Assert.Equal(item, Assert.Single(loaded.Items));
         Assert.Equal([InventoryCategory.WindowsUpdate], store.LoadInventory(entries[1].Id)!.Unreadable);
+    }
+
+    [Fact]
+    public void OnlyChangedItemsAreStoredAgainAndEveryScanStaysExact()
+    {
+        static InventoryItem Item(InventoryCategory category, string name, string version, string state = "Running") =>
+            new(category, name, name, version, null, null, null, "Auto", state);
+
+        InventoryItem same = Item(InventoryCategory.Driver, "same", "1"), old = Item(InventoryCategory.Driver, "gpu", "1"), program = Item(InventoryCategory.Program, "app", "5");
+        InventoryItem[][] scans =
+        [
+            [same, old, program],
+            [same, old with { Version = "2" }, program with { State = "Stopped" }],
+            [same, old with { Version = "3" }],
+            [same, old with { Version = "3" }, program, Item(InventoryCategory.Service, "new", "1")],
+        ];
+
+        using var store = HistoryStore.Open(DatabasePath);
+        var ids = scans.Select((items, i) => store.SaveInventory(new InventorySnapshot(Time.AddDays(i), null, items, [])).Id).ToList();
+        var failed = store.SaveInventory(new InventorySnapshot(Time.AddDays(9), null, [same], ["x"]) { Unreadable = [InventoryCategory.Program, InventoryCategory.Service] }).Id;
+
+        for (var i = 0; i < scans.Length; i++)
+        {
+            Assert.Equal(scans[i].OrderBy(x => x.Key), store.LoadInventory(ids[i])!.Items.OrderBy(x => x.Key));
+        }
+
+        Assert.Equal([same], store.LoadInventory(failed)!.Items);
+        Assert.Equal((0, 1, 2), (store.GetUpdateCounts(ids[0])(old), store.GetUpdateCounts(ids[1])(old), store.GetUpdateCounts(ids[3])(old)));
+        Assert.Equal(0, store.GetUpdateCounts(ids[3])(program)); // Stopped, uninstalled and back: none of that is an update.
+
+        using var raw = new SqliteConnection($"Data Source={DatabasePath};Pooling=False");
+        raw.Open();
+        using var command = raw.CreateCommand();
+        command.CommandText = "SELECT (SELECT COUNT(*) FROM inventory_items) * 100 + (SELECT COUNT(*) FROM inventory_changes)";
+        Assert.Equal(406L, command.ExecuteScalar()); // 4 items once each, and 6 changes: gpu twice and gone, app stopped, gone and back.
+    }
+
+    [Fact]
+    public void DeletedEventsLeaveNothingBehindAndTheTimeBecomesUnknown()
+    {
+        DiagnosticEvent Event(long record, DateTimeOffset at, string message) =>
+            new("p", "System", 1, at, EventSeverity.Error, EventKind.ServiceFailure) { RecordId = record, Message = message };
+
+        using var store = HistoryStore.Open(DatabasePath);
+        store.ImportEvents([Event(1, Time.AddDays(-400), "old"), Event(2, Time, "new")]);
+        store.ExtendLogCoverage("System", Time.AddDays(-500), Time, null);
+        var cutoff = Time.AddDays(-365);
+        Assert.Equal(1, store.CountEvents(cutoff));
+
+        store.DeleteEvents(cutoff);
+
+        Assert.Equal("new", Assert.Single(store.GetEvents()).Message);
+        Assert.Equal(cutoff, Assert.Single(store.GetLogCoverage()).From);
+        Assert.Equal(cutoff, store.EventsKeptFrom);
     }
 
     [Fact]

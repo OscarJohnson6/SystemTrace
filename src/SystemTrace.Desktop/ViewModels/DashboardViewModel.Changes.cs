@@ -152,12 +152,10 @@ public sealed partial class DashboardViewModel
 
         // Something new belongs on the day it appeared; something that was already here, on the day it was last logged.
         var at = isNew ? change.FirstSeen : burst.Time;
-        var version = change.Version ?? "Not recorded";
         var earlier = change switch
         {
             { Type: ChangeType.ProgramRemoved } => "Removed from this PC",
             { EarlierVersion: { } old } => $"Replaced {old}",
-            { Version: not null } => "Earlier version not recorded",
             _ when isNew => "First time seen",
             _ => $"First seen {(change.AtLogStart ? "before " : string.Empty)}{ProblemBuilder.Day(change.FirstSeen)}",
         };
@@ -180,7 +178,7 @@ public sealed partial class DashboardViewModel
             change.Name,
             isNew ? LeadText(change.FirstSeen, overview) : null,
             ChangeTimeline.Describe(change.Type),
-            version,
+            change.Version,
             earlier,
             PlainText.Change(change.Type, change.Name),
             string.Join(Environment.NewLine, details),

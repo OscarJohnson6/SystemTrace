@@ -27,6 +27,10 @@ public static class HistorySync
     {
         var catalogChanged = store.GetSetting(CatalogVersionSetting) != provider.CatalogVersion;
         var from = catalogChanged ? null : store.GetLatestEventTime() - Overlap;
+        if (store.EventsKeptFrom is { } keptFrom && (from is null || from < keptFrom))
+        {
+            from = keptFrom; // The user deleted what's older; the Windows logs may still have it.
+        }
 
         var collectedAt = DateTimeOffset.Now;
         var lastImport = store.GetLastImportTime();
@@ -36,7 +40,7 @@ public static class HistorySync
         {
             if (source is { Status: EventSourceStatus.Read, OldestRecord: { } oldest })
             {
-                store.ExtendLogCoverage(source.Source, oldest, collectedAt, lastImport);
+                store.ExtendLogCoverage(source.Source, oldest < from && from == store.EventsKeptFrom ? from.Value : oldest, collectedAt, lastImport);
             }
         }
 

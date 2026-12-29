@@ -280,7 +280,7 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         foreach (var d in comparison.Differences.Except(microsoft))
         {
             Differences.Add(new DifferenceItem(
-                d.Kind.ToString(), Categories.First(c => c.Category == d.Category).Label, d.Item.Name, InventoryDiff.Describe(d), d.Category == InventoryCategory.Driver));
+                d.Kind.ToString(), Categories.First(c => c.Category == d.Category).Label, d.Item.Name, InventoryDiff.Describe(d) + UpdateText(d, comparison), d.Category == InventoryCategory.Driver));
         }
 
         var since = comparison.Previous is { } p ? $"since scan #{p.Id} ({Format(p.TakenAt)})" : string.Empty;
@@ -297,6 +297,9 @@ public sealed partial class SystemViewModel(string historyPath) : ObservableObje
         SelectedCategory ??= Categories[0];
         ShowItems();
     }
+
+    private static string UpdateText(InventoryDifference difference, InventoryComparison scan) =>
+        difference.Kind == InventoryChangeKind.Changed && scan.UpdateCount(difference.Item) is > 1 and var count ? $" (changed {count} times since the first scan)" : string.Empty;
 
     private static string Changes(int count) => count == 1 ? "1 change" : $"{count} changes";
 

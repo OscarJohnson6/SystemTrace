@@ -85,6 +85,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         WatchExportability(SystemTab);
         SystemTab.ScanCompleted += (_, _) => _ = RefreshCommand.ExecuteAsync(null);
         SelectedTab = (int)ReadSavedTab(historyPath);
+        SelectedAge = AgeOptions[0];
         LoadSettings();
         DumpProgress.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ProgressTracker.IsActive)) { OnPropertyChanged(nameof(ShowBusyBar)); } };
         SelectedWindow = WindowOptions[1];
