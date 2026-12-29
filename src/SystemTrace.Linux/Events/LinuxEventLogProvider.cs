@@ -101,7 +101,7 @@ public sealed class LinuxEventLogProvider : IEventLogProvider
 
     private static IEnumerable<string> Json(IEnumerable<string> fields) => ["--output=json", $"--output-fields={string.Join(',', fields)}"];
 
-    private static IEnumerable<string> AnyOf(IEnumerable<string> matches) => matches.SelectMany((m, i) => i == 0 ? new[] { m } : ["+", m]);
+    internal static IEnumerable<string> AnyOf(IEnumerable<string> matches) => matches.SelectMany((m, i) => i == 0 ? new[] { m } : ["+", m]);
 
     private static IEnumerable<JournalRecord> Records(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(JournalRecord.Parse).OfType<JournalRecord>();

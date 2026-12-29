@@ -63,7 +63,12 @@ A deep scan saves a dated list of your drivers, programs, services and startup e
 
 ## Linux
 
-In progress. The window and the command line both run on Linux: crashes, failed services, full memory and drive errors from the system's log (systemd), installed and updated packages (Debian-based systems), recordings, and deep scans of drivers, services and packages. The window has been tried in a container and on a Raspberry Pi, but not yet on a full desktop such as GNOME or KDE. Crash file analysis only works on Windows.
+New in 1.5 and less tested than Windows. The [latest release](https://github.com/OscarJohnson6/SystemTrace/releases/latest) has `linux-x64` for ordinary PCs and `linux-arm64` for a Raspberry Pi. Unpack it, then run `./SystemTrace` for the window or `./systemtrace-cli problems` without a desktop.
+
+- **Works:** crashes, failed services, full memory and drive errors from the system's log (needs systemd), installed and updated packages and deep scans (packages on Debian-based systems only), and recordings.
+- **Doesn't yet:** crash file analysis, and the load of NVIDIA and Intel graphics cards.
+- **Tried on:** a Raspberry Pi and in containers. Not yet on a full desktop such as GNOME or KDE.
+
 See [running it on a Raspberry Pi](docs/developing.md#running-on-a-raspberry-pi-or-any-64-bit-arm-linux).
 
 ## For developers

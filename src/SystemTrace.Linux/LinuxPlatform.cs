@@ -33,7 +33,7 @@ public sealed class LinuxPlatform : IPlatform
 
     public IProcessSource CreateProcessSource() => new LinuxProcessSource();
 
-    public IDisposable? WatchEvents(Action onEvent) => null;
+    public IDisposable WatchEvents(Action onEvent) => new LinuxLogWatcher(onEvent);
 
     public string? StorageRedirectionNotice(string databasePath) => null;
 
