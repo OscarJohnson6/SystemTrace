@@ -18,6 +18,9 @@ public static class EventKindText
         EventKind.CrashDumpStatus => "Crash dump status",
         EventKind.HardwareTest => "Hardware test",
         EventKind.SystemChange => "System change",
+        EventKind.OutOfMemory => "Out of memory",
+        EventKind.DiskError => "Drive error",
+        EventKind.LowPower => "Low power",
         _ => kind.ToString(),
     };
 }

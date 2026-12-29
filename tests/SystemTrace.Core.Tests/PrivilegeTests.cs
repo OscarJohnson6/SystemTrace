@@ -12,7 +12,7 @@ public class PrivilegeTests
     // Reading crash dumps is the only thing done as administrator.
     [InlineData("administrator rights", @"""runas""|requireAdministrator|highestAvailable", "DumpCopier.cs")]
     // The dump helper, Microsoft's debugger, and winget in a window the user sees.
-    [InlineData("starting programs", @"Process\.Start\(|new ProcessStartInfo", "DebuggerInstaller.cs", "DumpCopier.cs", "WindowsDebugger.cs")]
+    [InlineData("starting programs", @"Process\.Start\(|new ProcessStartInfo", "DebuggerInstaller.cs", "DumpCopier.cs", "LinuxEventLogProvider.cs", "WindowsDebugger.cs")]
     // Microsoft's symbol server, through the debugger. SystemTrace itself opens no connection and listens on no port.
     [InlineData("using the network", @"HttpClient|WebRequest|WebClient|TcpClient|TcpListener|HttpListener|UdpClient|new Socket\(|https?://(?!learn\.microsoft\.com|www\.sqlite\.org|github\.com|schemas\.|www\.w3\.org)[\w.]+/", "WindowsDebugger.cs")]
     [InlineData("changing the registry", @"CreateSubKey|DeleteSubKey|DeleteValue\(|writable:\s*true|RegistryKeyPermissionCheck")]

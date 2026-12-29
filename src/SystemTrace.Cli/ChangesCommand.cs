@@ -37,6 +37,11 @@ internal static class ChangesCommand
                 Console.WriteLine($"{indent}{change.TotalCount} times, {first}");
             }
 
+            if (change.EarlierVersion is not null)
+            {
+                Console.WriteLine($"{indent}replaced {change.EarlierVersion}");
+            }
+
             if (change.Path is not null)
             {
                 Console.WriteLine($"{indent}{change.Path}");
@@ -66,7 +71,11 @@ internal static class ChangesCommand
         }
 
         Console.WriteLine();
-        Console.WriteLine("Programs installed without Windows Installer don't appear here; their drivers and services do.");
+        if (OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("Programs installed without Windows Installer don't appear here; their drivers and services do.");
+        }
+
         Console.WriteLine("Compare stability before and after a change: systemtrace compare <date>");
         return 0;
     }

@@ -19,7 +19,7 @@ public sealed partial class DashboardViewModel
     public ProblemsViewModel Problems { get; }
 
     [ObservableProperty]
-    public partial string Verdict { get; set; } = "Reading the Windows logs...";
+    public partial string Verdict { get; set; } = "Reading the system's logs...";
 
     [ObservableProperty]
     public partial string VerdictDetail { get; set; } = string.Empty;
@@ -102,7 +102,7 @@ public sealed partial class DashboardViewModel
             crash.Code ?? "No code recorded",
             installed,
             string.Join(Environment.NewLine, crash.Incident?.Notes ?? []),
-            "Evidence: " + string.Join(", ", crash.Incident?.Evidence.Select(e => $"{ShortProvider(e.Provider)} {e.EventId}").Distinct() ?? []),
+            "Evidence: " + string.Join(", ", crash.Incident?.Evidence.Select(e => PlainText.Source(ShortProvider(e.Provider), e.EventId)).Distinct() ?? []),
             CrashKindText.Describe(crash.Incident?.Kind ?? CrashKind.KernelCrash),
             _crashesWithRecording.Contains(crash.At),
             ToFindingItem(finding, []))

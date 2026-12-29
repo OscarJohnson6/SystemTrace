@@ -13,7 +13,7 @@ public static partial class PlainText
     public static string Crash(CrashIncident crash) => crash.Kind switch
     {
         CrashKind.ForcedPowerOff => "The power button was held to turn the PC off, usually because it had frozen",
-        CrashKind.UnexplainedShutdown => "The PC went off without shutting down, and Windows recorded no reason",
+        CrashKind.UnexplainedShutdown => "The PC went off without shutting down, and the logs give no reason",
         _ => crash.BugCheck?.Code switch
         {
             0x0A or 0xD1 => "A driver used memory it isn't allowed to use",
@@ -32,6 +32,10 @@ public static partial class PlainText
         },
     };
 
+    /// <summary>Where it was logged, e.g. "WHEA-Logger 17". Linux logs have no event numbers, so there it's only the name.</summary>
+    public static string Source(string provider, int eventId) =>
+        eventId == 0 ? provider : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{provider} {eventId}");
+
     /// <summary>A repeated event in a few words, naming what it was about when the log says.</summary>
     public static string Event(EventKind kind, int eventId, string? subject)
     {
@@ -40,6 +44,10 @@ public static partial class PlainText
         {
             EventKind.ApplicationCrash => $"{name ?? "A program"} closed by itself",
             EventKind.ServiceFailure when eventId == 7031 => $"The service {name ?? "(unnamed)"} stopped by itself",
+            EventKind.ServiceFailure when eventId == 0 => $"The service {name ?? "(unnamed)"} failed",
+            EventKind.OutOfMemory => $"Memory ran out, and {name ?? "a program"} was ended",
+            EventKind.DiskError => $"The drive {name ?? "(unnamed)"} had an error",
+            EventKind.LowPower => "The power supply's voltage dropped too low",
             EventKind.ServiceFailure => $"The service {name ?? "(unnamed)"} didn't start",
             EventKind.UpdateFailure => $"An update failed: {name ?? "name not logged"}",
             EventKind.HardwareError => name is null ? "The hardware reported an error" : $"Hardware error from {Device(name)}",
@@ -85,12 +93,13 @@ public static partial class PlainText
         // Driver updates arrive as "Maker - Class - Version", where the class says what the driver is for.
         if (type == ChangeType.DriverUpdate)
         {
-            return Has("- Display") ? "Runs the graphics card. Games and video depend on it."
+            return name.StartsWith("linux-image", StringComparison.Ordinal) ? "The Linux kernel, the core of the system."
+                : Has("- Display", "mesa", "nvidia", "xserver-xorg-video") ? "Runs the graphics card. Games and video depend on it."
                 : Has("- Net", "Bluetooth") ? "Runs the network or Bluetooth."
                 : Has("- MEDIA", "Audio", "SoftwareComponent - Realtek") ? "Runs the sound."
-                : Has("- Firmware") ? "Updates software stored inside the hardware itself."
+                : Has("- Firmware", "firmware", "microcode") ? "Updates software stored inside the hardware itself."
                 : Has("SCSIAdapter", "HDC", "Storage") ? "Runs the drives or their controller."
-                : "A driver: lets Windows use a piece of hardware.";
+                : "A driver: lets the system use a piece of hardware.";
         }
 
         if (type == ChangeType.WindowsUpdate)

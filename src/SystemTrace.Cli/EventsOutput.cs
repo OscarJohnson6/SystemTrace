@@ -57,7 +57,7 @@ internal static class EventsOutput
         foreach (var source in sources)
         {
             var outcome = source.Status == EventSourceStatus.Read
-                ? $"{source.EventCount,5} events read"
+                ? $"{source.EventCount,5} events read{(source.Detail is null ? string.Empty : $". {source.Detail}")}"
                 : $"{source.Status}: {source.Detail}";
             writer.WriteLine($"  {source.Source,-45} {outcome}");
         }
@@ -89,7 +89,7 @@ internal static class EventsOutput
                 writer.WriteLine($"      - {note}");
             }
 
-            var evidence = string.Join(", ", crash.Evidence.Select(e => $"{TextFormat.ShortProvider(e.Provider)} {e.EventId}"));
+            var evidence = string.Join(", ", crash.Evidence.Select(e => PlainText.Source(TextFormat.ShortProvider(e.Provider), e.EventId)));
             writer.WriteLine($"      Evidence: {evidence}");
         }
 

@@ -21,7 +21,8 @@ public static class EventAnalyzer
 
     // Evidence that is attached to a nearby crash rather than starting an incident of its own.
     private static readonly HashSet<EventKind> SupportingKinds =
-        [EventKind.CrashDumpStatus, EventKind.HardwareError, EventKind.DisplayDriverRecovery, EventKind.RequestedShutdown];
+        [EventKind.CrashDumpStatus, EventKind.HardwareError, EventKind.DisplayDriverRecovery, EventKind.RequestedShutdown,
+         EventKind.OutOfMemory, EventKind.DiskError, EventKind.LowPower];
 
     // Kinds summarized as recurring groups. Restart records are excluded: crashes already cover them.
     private static readonly HashSet<EventKind> GroupedKinds =
@@ -32,6 +33,9 @@ public static class EventAnalyzer
         EventKind.UpdateFailure,
         EventKind.TracingSessionFailure,
         EventKind.ServiceFailure,
+        EventKind.OutOfMemory,
+        EventKind.DiskError,
+        EventKind.LowPower,
     ];
 
     /// <summary>Event kinds reported as recurring groups (as opposed to crash incidents).</summary>
@@ -158,12 +162,17 @@ public static class EventAnalyzer
         {
             var devices = hardwareErrors.Select(e => e.Subject).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
             var from = devices.Count == 0 ? string.Empty : $" from {string.Join(", ", devices)}";
-            notes.Add($"{hardwareErrors.Count} hardware error report(s) (WHEA){from} were logged within {IncidentWindow.TotalMinutes:0} minutes of this incident.");
+            notes.Add($"{hardwareErrors.Count} hardware error report(s){from} were logged within {IncidentWindow.TotalMinutes:0} minutes of this incident.");
         }
 
         if (evidence.Any(e => e.Kind == EventKind.DisplayDriverRecovery))
         {
             notes.Add("The display driver stopped responding and was reset near this incident.");
+        }
+
+        if (evidence.Any(e => e.Kind == EventKind.LowPower))
+        {
+            notes.Add("The power supply's voltage dropped too low near this incident.");
         }
 
         return new CrashIncident(kind, anchors[0].Timestamp, bugCheck, dumpPath, evidence, notes);

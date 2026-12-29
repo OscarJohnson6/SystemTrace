@@ -19,8 +19,8 @@
     Runs two scenarios. The exported recordings are kept in artifacts/lab/out.
 #>
 param(
-    [ValidateSet("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")]
-    [string[]] $Scenario = @("calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")
+    [ValidateSet("journal", "calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")]
+    [string[]] $Scenario = @("journal", "calm", "cpu", "memory", "oom", "lies", "killed", "diskfull", "denied", "stranger")
 )
 
 $ErrorActionPreference = "Stop"
@@ -107,6 +107,25 @@ try {
         if ($name -eq "denied") {
             Assert $name "refuses, with the reason" ($log -match "Recording (failed|stopped early): \S+" -and $log -match "record exit code: 1" -and $log -notmatch "Recorded \d+ samples, [1-9]") `
                 (($log -split "`n" | Select-String "Recording (stopped|failed)|record exit") -join "; ")
+            continue
+        }
+
+        if ($name -eq "journal") {
+            foreach ($f in "events", "again") { cmd /c "docker cp ${container}:/out/$f.json `"$(Join-Path $out "$f.json")`" >nul 2>&1" }
+            $e = Get-Content -Raw (Join-Path $out "events.json") | ConvertFrom-Json
+            $again = Get-Content -Raw (Join-Path $out "again.json") | ConvertFrom-Json
+            $groups = @{}
+            foreach ($g in $e.analysis.eventGroups) { $groups["$($g.kind) $($g.subject)"] = $g.count }
+            $seen = ($groups.Keys | Sort-Object | ForEach-Object { "$_ x$($groups[$_])" }) -join ", "
+            Assert $name "finds the one start without a shutdown" (@($e.analysis.crashes).Count -eq 1) "crashes: $(@($e.analysis.crashes).Count)"
+            Assert $name "finds each problem once, and nothing else" ($seen -eq "applicationCrash viewer x1, diskError sdb x2, outOfMemory hungry x1, serviceFailure demo x1") $seen
+            $counts = { param($x) "$(@($x.analysis.crashes).Count) $(($x.analysis.eventGroups | Sort-Object kind | ForEach-Object { $_.count }) -join ' ')" }
+            Assert $name "counts nothing twice when read again" ((& $counts $e) -eq (& $counts $again)) (& $counts $again)
+            Assert $name "explains them" ($log -match "The drive sdb had 2 errors" -and $log -match "Memory ran out once") "drive and memory"
+            Assert $name "connects the kernel update to the crash" ($log -match "Installed in the week before: linux-image-demo") "linux-image-demo"
+            $denied, $none = ($log -split "== not allowed")[1] -split "== no log"
+            Assert $name "says when it may not read the log" ($denied -match "systemd-journal group" -and $denied -notmatch "No problems found") "says who can allow it"
+            Assert $name "says when there is no log" ($none -match "no systemd journal" -and $none -notmatch "No problems found") "no systemd journal"
             continue
         }
 

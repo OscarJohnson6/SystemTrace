@@ -82,7 +82,7 @@ public static class FindingReview
     public static string TitleFor(DiagnosticEvent e) => EventTitle(e.Kind, e.Provider, e.EventId, e.Subject);
 
     private static string EventTitle(EventKind kind, string provider, int eventId, string? subject) =>
-        $"{kind} {provider} {eventId}" + (subject is null ? string.Empty : $" {subject}");
+        $"{kind} {PlainText.Source(provider, eventId)}" + (subject is null ? string.Empty : $" {subject}");
 
     private static Finding Create(
         string key,

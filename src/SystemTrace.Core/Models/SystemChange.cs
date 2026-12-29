@@ -30,4 +30,8 @@ public enum ChangeType
 /// Routine changes that rarely matter for stability and would drown out the rest: Defender definition updates
 /// (several a day) and Microsoft Store app updates.
 /// </param>
-public sealed record SystemChange(ChangeType Type, string Name, string? Version, bool Minor);
+public sealed record SystemChange(ChangeType Type, string Name, string? Version, bool Minor)
+{
+    /// <summary>The version it replaced, when the log says so itself (Debian's does, Windows' doesn't).</summary>
+    public string? PreviousVersion { get; init; }
+}

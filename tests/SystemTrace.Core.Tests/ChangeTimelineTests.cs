@@ -25,6 +25,17 @@ public class ChangeTimelineTests
     }
 
     [Fact]
+    public void ALoggedReplacementIsCertainEvenAtTheStartOfTheLog()
+    {
+        var update = Change(Now.AddDays(-2), ChangeType.DriverUpdate, "linux-image", provider: "dpkg");
+
+        var group = Assert.Single(ChangeTimeline.Build([update with { Change = update.Change! with { Version = "6.12", PreviousVersion = "6.11" } }], null, null));
+
+        Assert.False(group.AtLogStart);
+        Assert.Equal("6.11", group.EarlierVersion);
+    }
+
+    [Fact]
     public void ChangesOnlyBeforeThePeriodAreLeftOutAndNewOnesAreNotAtLogStart()
     {
         var history = new[]

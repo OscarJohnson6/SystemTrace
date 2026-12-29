@@ -139,6 +139,46 @@ public class ProblemBuilderTests
         Assert.Equal(expected, ProblemBuilder.MemorySpeed(hardware, None) is not null);
     }
 
+    [Fact]
+    public void EachFailingDriveIsItsOwnProblem()
+    {
+        var problems = Build([Linux(EventKind.DiskError, "sda", 1), Linux(EventKind.DiskError, "sda", 2), Linux(EventKind.DiskError, "sdb", 1)], []);
+
+        Assert.Equal(["The drive sda had 2 errors", "The drive sdb had 1 error"], problems.Select(p => p.Title).Order());
+    }
+
+    [Fact]
+    public void RunningOutOfMemoryNamesWhatWasEndedAsOneProblem()
+    {
+        var problem = Assert.Single(Build([Linux(EventKind.OutOfMemory, "web", 1), Linux(EventKind.OutOfMemory, "db", 2)], []));
+
+        Assert.Equal("Memory ran out 2 times", problem.Title);
+        Assert.Contains("web", problem.Seen, StringComparison.Ordinal);
+        Assert.Contains("db", problem.Seen, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMarkedDriveThatFailsAgainIsListedOnce()
+    {
+        var key = FindingReview.EventKey(EventKind.DiskError, "kernel", 0, "sda");
+        var problem = Assert.Single(Build([Linux(EventKind.DiskError, "sda", 1), Linux(EventKind.DiskError, "sda", 9)], new() { [key] = new(key, Now.AddDays(-5), null) }));
+
+        Assert.Equal("The drive sda had 1 error", problem.Title);
+        Assert.NotNull(problem.CameBack);
+    }
+
+    [Fact]
+    public void ALogWithoutEventNumbersDoesNotClaimAnErrorCouldNotBeCorrected()
+    {
+        var problem = Assert.Single(Build([Linux(EventKind.HardwareError, "0000:00:1c.0", 1)], []));
+
+        Assert.DoesNotContain("corrected", problem.Seen, StringComparison.Ordinal);
+        Assert.Equal(ProblemUrgency.WorthChecking, problem.Urgency);
+    }
+
+    private static DiagnosticEvent Linux(EventKind kind, string subject, int daysAgo) =>
+        new("kernel", "System", 0, Now.AddDays(-daysAgo), EventSeverity.Error, kind) { Subject = subject };
+
     private static IReadOnlyList<Problem> Build(IEnumerable<DiagnosticEvent> source, Dictionary<string, FindingResolution> resolutions)
     {
         var events = source.OrderBy(e => e.Timestamp).ToList();

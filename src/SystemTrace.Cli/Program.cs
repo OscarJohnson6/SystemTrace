@@ -255,10 +255,24 @@ var recordCommand = new Command("record", "Record hardware load and the busiest 
 recordCommand.SetAction((parseResult, cancellationToken) => RecordCommand.RunAsync(
     parseResult.GetValue(secondsOption), parseResult.GetValue(historyOption), cancellationToken));
 
+// ---- problems ----
+
+var problemsCommand = new Command("problems", "What looks wrong, in plain words: what SystemTrace sees, whether it matters, and what to try.") { sinceOption };
+problemsCommand.SetAction(async (parseResult, cancellationToken) =>
+{
+    if (!SinceParser.TryParse(parseResult.GetValue(sinceOption), DateTimeOffset.Now, out var since))
+    {
+        await Console.Error.WriteLineAsync(InvalidSince);
+        return 2;
+    }
+
+    return await ProblemsCommand.RunAsync(since, parseResult.GetValue(historyOption), cancellationToken);
+});
+
 // ---- changes ----
 
-var allChangesOption = new Option<bool>("--all") { Description = "Include routine changes: Defender definition updates and Store app updates." };
-var changesCommand = new Command("changes", "Updates, drivers, services and programs installed or removed, from the Windows logs.")
+var allChangesOption = new Option<bool>("--all") { Description = "Include routine changes: Defender definitions, Store apps, and on Linux the parts programs bring along." };
+var changesCommand = new Command("changes", "Updates, drivers, services and programs installed or removed, from the system's logs.")
 {
     sinceOption,
     allChangesOption,
@@ -339,6 +353,7 @@ var rootCommand = new RootCommand("SystemTrace: cross-platform system diagnostic
     compareCommand,
     recordCommand,
     recordingCommand,
+    problemsCommand,
     changesCommand,
     dumpsCommand,
     scanCommand,

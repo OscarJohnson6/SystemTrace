@@ -145,7 +145,7 @@ public sealed partial class DashboardViewModel
             .Select(c => new BarDetailRow(
                 "Crash",
                 PlainText.Crash(c) + (c.BugCheck is { } b ? $" ({b.Signature} {b.Name})" : string.Empty),
-                string.Join(", ", c.Evidence.Select(e => $"{ShortProvider(e.Provider)} {e.EventId}").Distinct()),
+                string.Join(", ", c.Evidence.Select(e => PlainText.Source(ShortProvider(e.Provider), e.EventId)).Distinct()),
                 Time(c.DetectedAt)));
 
         var installs = overview.Changes
@@ -160,7 +160,7 @@ public sealed partial class DashboardViewModel
             .Select(r => new BarDetailRow(
                 string.Create(CultureInfo.InvariantCulture, $"{r.Count:N0}x"),
                 PlainText.Event(r.Kind, r.EventId, r.Subject),
-                $"{ShortProvider(r.Provider)} {r.EventId}",
+                PlainText.Source(ShortProvider(r.Provider), r.EventId),
                 r.Count == 1 ? Time(r.First) : $"{Time(r.First)} to {Time(r.Last)}"));
 
         return crashes.Concat(installs).Concat(errors);

@@ -12,6 +12,8 @@ public static class ProblemBuilder
     /// <summary>How long before a crash a new driver or program is still worth mentioning.</summary>
     public static readonly TimeSpan LeadTime = TimeSpan.FromDays(7);
 
+    private const string SystemLogs = "the system's logs";
+
     public const string MemorySpeedKey = "hardware:memory-speed";
 
     /// <param name="changes">Must reach back <see cref="LeadTime"/> before the first crash, or its list is incomplete.</param>
@@ -34,7 +36,7 @@ public static class ProblemBuilder
                     + (passed is null ? string.Empty : $" A later test on {Day(passed.Timestamp)} found none. If you changed something in between, mark this as fixed."),
                 "Yes. Faulty memory can crash Windows and silently damage files.",
                 ["Back up anything important.", "Undo memory settings such as XMP, DOCP or EXPO in the BIOS and test again.", "If it still finds errors, test one memory stick at a time to find the bad one."],
-                "Windows logs",
+                SystemLogs,
                 [test.Key]) { CameBack = CameBack([test]) });
         }
 
@@ -54,8 +56,33 @@ public static class ProblemBuilder
             problems.Add(HardwareErrors(hardware, analysis.EventGroups));
         }
 
+        // Each drive on its own: one can be failing while the others are fine.
+        var drives = OpenOf(findings, EventKind.DiskError);
+        problems.AddRange(drives.Select(f => DriveErrors(f, analysis.EventGroups)));
+        var memory = OpenOf(findings, EventKind.OutOfMemory);
+        if (memory.Count > 0)
+        {
+            problems.Add(OutOfMemory(memory, analysis.EventGroups));
+        }
+
+        var power = OpenOf(findings, EventKind.LowPower);
+        if (power.Count > 0)
+        {
+            problems.Add(new Problem(
+                "events:power",
+                $"The power supply couldn't keep up {Times(Count(power))}",
+                ProblemUrgency.LookFirst,
+                "The voltage dropped below what the board needs.",
+                "Yes. It slows the board down, and can cause crashes and damaged files.",
+                ["Use the power supply made for the board, with its own cable.", "Give drives and other USB devices their own power, for example with a powered hub."],
+                SystemLogs,
+                power.Select(f => f.Key).ToList()) { CameBack = CameBack(power) });
+        }
+
+        var explained = drives.Concat(memory).Concat(power).Concat(hardware).ToHashSet();
+
         // Anything else the user fixed that happened again. Repeated errors nobody acted on stay in the dashboard's list.
-        foreach (var finding in findings.Where(f => f.State == FindingState.Recurred && f.Key.StartsWith("event:", StringComparison.Ordinal) && !hardware.Contains(f)))
+        foreach (var finding in findings.Where(f => f.State == FindingState.Recurred && f.Key.StartsWith("event:", StringComparison.Ordinal) && !explained.Contains(f)))
         {
             var group = analysis.EventGroups.FirstOrDefault(g => FindingReview.EventKey(g.Kind, g.Provider, g.EventId, g.Subject) == finding.Key);
             problems.Add(new Problem(
@@ -65,7 +92,7 @@ public static class ProblemBuilder
                 "You marked this as fixed, but it has happened again.",
                 "It means the fix didn't work, or only worked for a while.",
                 ["Look at the exact message under Repeated errors on the dashboard.", "If it doesn't bother you, choose Ignore it."],
-                "Windows logs",
+                SystemLogs,
                 [finding.Key]) { CameBack = CameBack([finding]) });
         }
 
@@ -125,10 +152,10 @@ public static class ProblemBuilder
                 "crashes:shutdown",
                 $"The PC went off unexpectedly {times}",
                 n > 1 ? ProblemUrgency.LookFirst : ProblemUrgency.WorthChecking,
-                "It went off without shutting down, and Windows recorded no reason. That can be a power cut, a power supply problem, overheating or a complete freeze; the logs can't tell which.",
+                "It went off without shutting down, and the logs give no reason. That can be a power cut, a power supply problem, overheating or a complete freeze; the logs can't tell which.",
                 "If you know why, such as a power cut, no. Otherwise yes: you can lose unsaved work.",
                 ["Check that the power cable and its connections are firmly in.", "Record while using the PC. If it goes off again, SystemTrace shows what it was doing just before.", "If it happens mostly in games, the power supply or the cooling is worth checking."],
-                "Windows logs",
+                SystemLogs,
                 keys),
             _ => new Problem(
                 "crashes:forced",
@@ -137,7 +164,7 @@ public static class ProblemBuilder
                 "Someone held the power button until it went off. That usually means it had frozen, but the logs can't confirm it.",
                 "If it froze, yes. If you did it for another reason, you can ignore this.",
                 ["Record while using the PC. If it freezes again, SystemTrace shows what it was doing just before.", "Next time it freezes, wait a minute first: a graphics driver can sometimes recover."],
-                "Windows logs",
+                SystemLogs,
                 keys),
         };
 
@@ -156,7 +183,7 @@ public static class ProblemBuilder
                 "The crashes don't point at one cause. When they differ like this, a hardware problem such as faulty memory becomes more likely, but this isn't proof.",
                 Matters,
                 ["Search Start for \"Windows Memory Diagnostic\" and run it.", "If you changed memory or BIOS settings recently, undo that first.", "If the test finds errors, test one memory stick at a time."],
-                "Windows logs",
+                SystemLogs,
                 keys);
         }
 
@@ -188,7 +215,7 @@ public static class ProblemBuilder
             seen,
             Matters,
             steps,
-            "Windows logs",
+            SystemLogs,
             keys);
     }
 
@@ -199,17 +226,55 @@ public static class ProblemBuilder
         var matching = groups.Where(g => keys.Contains(FindingReview.EventKey(g.Kind, g.Provider, g.EventId, g.Subject))).ToList();
         var from = matching.Select(g => g.Subject).OfType<string>().Select(PlainText.Device).Distinct(StringComparer.Ordinal).ToList();
 
-        // Windows logs WHEA 17 and 19 for errors it could correct, 18 for ones it couldn't.
+        // Without event numbers (Linux) it isn't known here, so it isn't said. Windows logs WHEA 17 and 19 for errors it could correct, 18 for ones it couldn't.
+        var unknown = matching.Count == 0 || matching.All(g => g.EventId == 0);
         var corrected = matching.Count > 0 && matching.All(g => g.EventId is 17 or 19);
         return new Problem(
             "events:hardware",
             string.Create(CultureInfo.InvariantCulture, $"Your hardware reported {count:N0} error{(count == 1 ? string.Empty : "s")}"),
-            corrected ? ProblemUrgency.WorthChecking : ProblemUrgency.LookFirst,
+            corrected || unknown ? ProblemUrgency.WorthChecking : ProblemUrgency.LookFirst,
             (from.Count == 0 ? "The logs don't name the part." : $"They came from {string.Join(", ", from.Take(3))}{(from.Count > 3 ? $" and {from.Count - 3} more" : string.Empty)}.")
-                + (corrected ? " Windows corrected each of them." : " At least one couldn't be corrected."),
-            corrected ? "A few are harmless. Many in a short time can mean a loose card, a bad slot or a power-saving setting that doesn't work well." : "Yes. Errors that can't be corrected can crash the PC.",
+                + (corrected ? " Windows corrected each of them." : unknown ? string.Empty : " At least one couldn't be corrected."),
+            corrected || unknown ? "A few are usually harmless. Many in a short time can mean a loose card, a bad slot or a power-saving setting that doesn't work well." : "Yes. Errors that can't be corrected can crash the PC.",
             ["Update the BIOS and the driver of the part named.", "Turn the PC off and reseat the card or drive.", "If they keep coming without other trouble, choose Ignore it."],
-            "Windows logs",
+            SystemLogs,
+            findings.Select(f => f.Key).ToList()) { CameBack = CameBack(findings) };
+    }
+
+    private static List<Finding> OpenOf(IReadOnlyList<Finding> findings, EventKind kind) =>
+        findings.Where(f => f.Key.StartsWith($"event:{kind}|", StringComparison.Ordinal) && IsOpen(f)).ToList();
+
+    private static int Count(IEnumerable<Finding> findings) => findings.Sum(f => f.State == FindingState.Recurred ? f.CountSinceResolved : f.Count);
+
+    private static string? SubjectOf(Finding finding, IReadOnlyList<EventGroup> groups) =>
+        groups.FirstOrDefault(g => FindingReview.EventKey(g.Kind, g.Provider, g.EventId, g.Subject) == finding.Key)?.Subject;
+
+    private static Problem DriveErrors(Finding finding, IReadOnlyList<EventGroup> groups)
+    {
+        var count = Count([finding]);
+        return new Problem(
+            finding.Key,
+            string.Create(CultureInfo.InvariantCulture, $"The drive {SubjectOf(finding, groups) ?? "(unnamed)"} had {count:N0} error{(count == 1 ? string.Empty : "s")}"),
+            ProblemUrgency.LookFirst,
+            "The system couldn't read or write part of it, or found its file system damaged. The drive, its cable or its power can be the cause, and so can unplugging it while in use.",
+            "Yes. A failing drive can lose your files.",
+            ["Back up anything important first.", "Check the cable, or try another port.", "If it keeps happening, check the drive with a tool such as smartctl."],
+            SystemLogs,
+            [finding.Key]) { CameBack = CameBack([finding]) };
+    }
+
+    private static Problem OutOfMemory(List<Finding> findings, IReadOnlyList<EventGroup> groups)
+    {
+        var names = findings.Select(f => SubjectOf(f, groups)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var ended = names.Count == 0 ? "a program" : string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : string.Empty);
+        return new Problem(
+            "events:memory",
+            $"Memory ran out {Times(Count(findings))}",
+            ProblemUrgency.LookFirst,
+            $"The system ended {ended} to free memory. A program that is ended isn't always the one that used too much.",
+            "Yes. A program ended like this can't save its work.",
+            ["Record while it happens to see which program's memory grows.", "Close programs you don't need, or give a service that keeps growing a limit.", "If ordinary use fills the memory, the PC needs more of it, or more swap."],
+            SystemLogs,
             findings.Select(f => f.Key).ToList()) { CameBack = CameBack(findings) };
     }
 

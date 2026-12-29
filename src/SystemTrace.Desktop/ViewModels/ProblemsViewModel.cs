@@ -75,7 +75,7 @@ public sealed partial class ProblemsViewModel(Func<Action<HistoryStore>, Task<bo
     public partial string TabHeader { get; set; } = "Problems";
 
     [ObservableProperty]
-    public partial string Verdict { get; set; } = "Reading the Windows logs...";
+    public partial string Verdict { get; set; } = "Reading the system's logs...";
 
     [ObservableProperty]
     public partial string Subtitle { get; set; } = string.Empty;

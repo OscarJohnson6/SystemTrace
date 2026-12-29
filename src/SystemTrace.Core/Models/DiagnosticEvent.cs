@@ -48,6 +48,15 @@ public enum EventKind
 
     /// <summary>An update, driver, service or program was installed or removed; see <see cref="DiagnosticEvent.Change"/>.</summary>
     SystemChange,
+
+    /// <summary>Memory ran out and the kernel ended a program to free some. Linux only.</summary>
+    OutOfMemory,
+
+    /// <summary>A drive couldn't read or write, or its file system is damaged. Linux only so far.</summary>
+    DiskError,
+
+    /// <summary>The power supply's voltage dropped too low (Raspberry Pi).</summary>
+    LowPower,
 }
 
 public enum TestOutcome
@@ -75,7 +84,7 @@ public sealed record HardwareTestResult(string TestName, TestOutcome Outcome, in
 public sealed record DiagnosticEvent(
     string Provider,
     string Channel,
-    int EventId,
+    int EventId, // 0 on Linux, whose logs have no event numbers.
     DateTimeOffset Timestamp,
     EventSeverity Severity,
     EventKind Kind)

@@ -87,6 +87,7 @@ Needs Docker Desktop. All scenarios run at once, in about half a minute after th
 
 | Scenario | What goes wrong | What SystemTrace must do |
 |---|---|---|
+| `journal` | The log holds a power cut, full memory, a failing drive and more, then may not be read | Find each once, and say when it can't read the log |
 | `calm` | Nothing | Report no problems |
 | `cpu` | Two workers at full speed | Name the program using the CPU |
 | `memory` | Memory almost full | Show it, measured against the container's own limit |
@@ -104,14 +105,20 @@ as root can pass where a real user would be refused.
 Containers share one Linux kernel, so failing hardware and kernel crashes need a virtual machine instead.
 
 `systemtrace record --seconds 60` makes such a recording on any machine, without the desktop app. On Linux it covers
-CPU, memory, disks, out-of-memory kills and per-program use; the GPU and the system journal aren't read yet.
+CPU, memory, disks, out-of-memory kills and per-program use; the GPU and temperatures aren't read yet.
+
+The system's log is read with `journalctl` (`src/SystemTrace.Linux/Events`). The lab's `journal` scenario gives it made-up logs:
+a power cut, a proper shutdown, full memory, a failing drive, a crashed program and a failed service.
 
 ## Running on a Raspberry Pi (or any 64-bit ARM Linux)
 
 Publish a self-contained single file on your development machine; the Pi does not need .NET installed.
 
 ```bash
-dotnet publish src/SystemTrace.Cli -c Release -r linux-arm64 --self-contained -p:PublishSingleFile=true -o publish/linux-arm64
+dotnet publish src/SystemTrace.Cli -c Release -r linux-arm64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/linux-arm64
 scp publish/linux-arm64/systemtrace pi@raspberrypi.local:~/
 ssh pi@raspberrypi.local 'chmod +x ~/systemtrace && ~/systemtrace info'
 ```
+
+Raspberry Pi OS keeps its log in memory and loses it at every restart, so crashes before the last start can't be seen there.
+SystemTrace says so instead of reporting that there were none.

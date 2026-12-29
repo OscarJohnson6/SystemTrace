@@ -78,18 +78,19 @@ public static partial class ChangeTimeline
                 var ordered = g.OrderBy(e => e.Timestamp).ToList();
                 var first = ordered[0];
                 var inPeriod = ordered.Select(e => e.Timestamp).Where(InPeriod).ToList();
-                var atLogStart = first.Timestamp - logStart[(first.Provider, first.Channel)] <= LogStartTolerance;
+                // A log that names the replaced version leaves no doubt that this was the change itself.
+                var atLogStart = first.Change!.PreviousVersion is null && first.Timestamp - logStart[(first.Provider, first.Channel)] <= LogStartTolerance;
                 return new ChangeGroup(
                     g.Key.Type,
                     g.Key.Name,
                     g.Key.Version,
-                    first.Change!.Minor,
+                    first.Change.Minor,
                     first.Timestamp,
                     ordered[^1].Timestamp,
                     ordered.Count,
                     inPeriod,
                     atLogStart,
-                    ordered[^1].FilePath);
+                    ordered[^1].FilePath) { EarlierVersion = first.Change.PreviousVersion };
             })
             .ToList();
 
@@ -99,7 +100,7 @@ public static partial class ChangeTimeline
             .ToLookup(c => (c.Type, Product(c)));
         return groups
             .Where(c => c.TimesInPeriod.Count > 0)
-            .Select(c => c.Version is null || c.Type == ChangeType.ProgramRemoved
+            .Select(c => c.EarlierVersion is not null || c.Version is null || c.Type == ChangeType.ProgramRemoved
                 ? c
                 : c with { EarlierVersion = versions[(c.Type, Product(c))].Where(e => e.FirstSeen < c.FirstSeen && e.Version != c.Version).MaxBy(e => e.FirstSeen)?.Version })
             .OrderByDescending(c => c.TimesInPeriod[^1])

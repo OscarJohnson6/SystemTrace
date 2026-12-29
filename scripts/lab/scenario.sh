@@ -8,7 +8,48 @@ echo "uid: $(id -u)"
 grep -E "^(CapEff|CapBnd|NoNewPrivs):" /proc/self/status
 echo "network routes: $(tail -n +2 /proc/net/route | wc -l)"
 
+# One made-up journal record: seconds ago, seconds since that start, which start, then its fields.
+record() {
+  printf '__REALTIME_TIMESTAMP=%s000000\n__MONOTONIC_TIMESTAMP=%s000000\n_BOOT_ID=%s\n' $(($(date +%s) - $1)) "$2" "$3"
+  shift 3; printf '%s\n' "$@" ""
+}
+kernel() { record "$1" "$2" "$3" _TRANSPORT=kernel PRIORITY=3 "MESSAGE=$4"; }
+
+# Three starts: the first just stops, as in a power cut, the second shuts down properly, the third is now.
+made_up_log() {
+  local a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb c=cccccccccccccccccccccccccccccccc
+  kernel 90000 1 $a "Linux version 6.12"
+  record 89999 2 $a _TRANSPORT=journal PRIORITY=6 MESSAGE_ID=d93fb3c9c24d451a97cea615ce59c00b "MESSAGE=Journal stopped" # Every start does this once.
+  kernel 80000 9999 $a "sd 0:0:0:0: [sda] Attached SCSI disk"
+  kernel 79000 1 $b "Linux version 6.12"
+  record 70001 8999 $b _TRANSPORT=journal PRIORITY=6 UNIT=umount.target "MESSAGE=Reached target umount.target - Unmount All Filesystems."
+  record 70000 9000 $b _TRANSPORT=journal PRIORITY=6 MESSAGE_ID=d93fb3c9c24d451a97cea615ce59c00b "MESSAGE=Journal stopped"
+  kernel 60000 1 $c "Linux version 6.12"
+  kernel 50000 10000 $c "Out of memory: Killed process 812 (hungry) total-vm:812kB, anon-rss:1kB, file-rss:0kB"
+  kernel 40000 20000 $c "I/O error, dev sdb, sector 2048 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2"
+  kernel 39999 20001 $c "I/O error, dev sdb, sector 4096 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2"
+  kernel 39000 21000 $c "I/O error, dev sr0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2"
+  kernel 30000 30000 $c "viewer[77]: segfault at 0 ip 0000558 sp 00007ff error 4 in viewer[5581+1000]"
+  record 29999 30001 $c _TRANSPORT=journal PRIORITY=2 MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 COREDUMP_COMM=viewer COREDUMP_PID=77 COREDUMP_SIGNAL_NAME=SIGSEGV "MESSAGE=Process 77 (viewer) of user 1 dumped core."
+  record 20000 40000 $c _TRANSPORT=journal PRIORITY=4 MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c UNIT=demo.service UNIT_RESULT=exit-code "MESSAGE=demo.service: Failed with result 'exit-code'."
+  record 10000 50000 $c _TRANSPORT=syslog PRIORITY=3 "MESSAGE=Out of memory: Killed process 1 (liar)" # Not from the kernel.
+}
+
 case "$1" in
+  journal) # Made-up logs, read by the real journalctl.
+    log=/var/log/journal/0123456789abcdef0123456789abcdef/system.journal
+    made_up_log | /usr/lib/systemd/systemd-journal-remote -o $log - 2>&1
+    echo "$(date -d '-100000 seconds' '+%F %T') upgrade linux-image-demo:amd64 6.11 6.12" > /var/log/dpkg.log
+    $st events --since 7d --json > /out/events.json; echo "events exit code: $?"
+    $st events --since 7d --json > /out/again.json # A second look must not count anything twice.
+    $st problems --since 7d
+    $st changes --since 7d
+    chmod 000 $log # From here on this user may not read it.
+    echo "== not allowed"; /app/systemtrace --history-db /data/other.db problems
+    rm $log
+    echo "== no log"; /app/systemtrace --history-db /data/third.db problems
+    exit ;;
+
   calm)   # Nothing wrong. Whatever the other scenarios report has to be absent here.
     $st record --seconds 14 ;;
 

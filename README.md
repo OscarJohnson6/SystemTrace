@@ -9,8 +9,10 @@ SystemTrace collects them, keeps them after Windows throws them away, and explai
 
 *The pictures show a made-up PC.*
 
-<!-- Oscar: your story goes here, in your own words. Why you built this, what it found for you, what you think of it.
-     This comment isn't shown on GitHub. -->
+## Why I made it
+
+It started as a way to simplify the prompts I gave AI chatbots when I wanted them to check things on my PC. That grew into a full
+application, and then into one made for other people too. It's my first stand-out project, and I hope it's helpful to you.
 
 ## Download
 
@@ -61,7 +63,7 @@ A deep scan saves a dated list of your drivers, programs, services and startup e
 
 ## Linux
 
-Early. The command line can identify a Linux PC and record its processor, memory and disks, but it can't read crashes from the logs yet.
+In progress, and command line only for now. On systems with systemd, `systemtrace problems` explains crashes, failed services, full memory and drive errors from the system's log. On Debian-based systems, `systemtrace changes` lists installed and updated packages. It can also record the processor, memory and disks. The window, deep scans and crash file analysis don't work on Linux yet.
 See [running it on a Raspberry Pi](docs/developing.md#running-on-a-raspberry-pi-or-any-64-bit-arm-linux).
 
 ## For developers

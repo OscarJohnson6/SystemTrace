@@ -1,6 +1,7 @@
 using SystemTrace.Core.Interfaces;
 using SystemTrace.Core.Models;
 using SystemTrace.Linux;
+using SystemTrace.Linux.Events;
 using SystemTrace.Windows;
 using SystemTrace.Windows.Configuration;
 using SystemTrace.Windows.Events;
@@ -68,10 +69,11 @@ public static class PlatformServices
         : OperatingSystem.IsLinux() ? new LinuxProcessSource()
         : null;
 
-    /// <returns>Null where event collection is not implemented yet (Linux: journal support is planned).</returns>
+    /// <returns>Null where event collection is not implemented yet.</returns>
     public static IEventLogProvider? CreateEventLogProvider() =>
         Sample is not null ? Sample.Events
         : OperatingSystem.IsWindows() ? new WindowsEventLogProvider()
+        : OperatingSystem.IsLinux() ? new LinuxEventLogProvider()
         : null;
 
     public static bool CanWatchEvents => OperatingSystem.IsWindows();
