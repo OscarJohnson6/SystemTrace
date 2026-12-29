@@ -41,6 +41,11 @@ public sealed class ProblemLoaderTests : IDisposable
         Assert.Equal(2, Load().Problems.Count);
         Assert.Empty(Load().Settled);
 
+        // An answer replaces "not normal" for good: once it's removed, it's an open question again.
+        ProblemLoader.Settle(_store, question.Id, question.Keys, ResolutionKind.Ignored, Now);
+        Assert.All(question.Keys, k => Assert.True(_store.RemoveResolution(k)));
+        Assert.Single(Load().Questions);
+
         // A fixed drive stays quiet until a later recording shows it again.
         ProblemLoader.Settle(_store, drive.Id, drive.Keys, ResolutionKind.Resolved, Now.AddMinutes(-30));
         Assert.DoesNotContain(Load().Problems, p => p.Id == drive.Id);

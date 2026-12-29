@@ -116,6 +116,16 @@ public class EventAnalyzerTests
     }
 
     [Fact]
+    public void TheRestartTimeIsWindowsOwnRecordEvenWhenAnotherWasLoggedFirst()
+    {
+        var request = Event(EventKind.RequestedShutdown, Boot.AddSeconds(30)) with { Subject = "shutdown.exe" };
+
+        var crash = Assert.Single(EventAnalyzer.Analyze([Event(EventKind.DirtyShutdown, Boot), request, Event(EventKind.UnexpectedShutdown, Boot.AddMinutes(1))]).Crashes);
+
+        Assert.Contains("shutdown.exe requested", Assert.Single(crash.Notes), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ShutdownRequestedAfterBootingAgainIsNotBlamedForTheRestart()
     {
         var laterRequest = Event(EventKind.RequestedShutdown, Boot.AddMinutes(4)) with { Subject = "shutdown.exe" };

@@ -57,10 +57,12 @@ public sealed class Recorder : IDisposable
     private readonly Func<IMetricSource> _createSource;
     private readonly IProgress<RecorderStatus>? _progress;
     private readonly Func<IProcessSource?>? _createProcessSource;
+    private readonly TimeSpan _processInterval;
     private CancellationTokenSource? _stop;
     private Task? _loop;
 
     /// <param name="createSource">Called on the recording thread at each start, so the source lives only while recording.</param>
+    /// <param name="processInterval">Only tests change it from <see cref="ProcessInterval"/>.</param>
     /// <param name="createProcessSource">Per-program usage, sampled every <see cref="ProcessInterval"/>; null (or returning null) to skip it.</param>
     public Recorder(
         string historyPath,
@@ -68,8 +70,10 @@ public sealed class Recorder : IDisposable
         IProgress<RecorderStatus>? progress,
         TimeSpan? interval = null,
         TimeSpan? saveInterval = null,
-        Func<IProcessSource?>? createProcessSource = null)
+        Func<IProcessSource?>? createProcessSource = null,
+        TimeSpan? processInterval = null)
     {
+        _processInterval = processInterval ?? ProcessInterval;
         _createProcessSource = createProcessSource;
         _historyPath = Path.GetFullPath(historyPath);
         _createSource = createSource;
@@ -165,7 +169,7 @@ public sealed class Recorder : IDisposable
                 buffer.Add(new MetricSample(now, latest));
                 count++;
 
-                if (processes is not null && now - lastProcessSample >= ProcessInterval)
+                if (processes is not null && now - lastProcessSample >= _processInterval)
                 {
                     lastProcessSample = now;
                     if (processes.Sample() is { } all)

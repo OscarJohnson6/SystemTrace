@@ -95,6 +95,23 @@ public class ProblemBuilderTests
     public void DeviceNumbersBecomeAMakerOnlyWhenItIsKnown(string logged, string expected) => Assert.Equal(expected, PlainText.Device(logged));
 
     [Theory]
+    [InlineData(ChangeType.DriverUpdate, "NVIDIA - Display", "Runs the graphics card")]
+    [InlineData(ChangeType.WindowsUpdate, "2026-11 Security Update (KB5132061)", "Monthly update")]
+    [InlineData(ChangeType.WindowsUpdate, "Microsoft Defender security intelligence", "New virus descriptions")]
+    [InlineData(ChangeType.DriverInstalled, "BEDaisy", "Anti-cheat")]
+    [InlineData(ChangeType.ProgramInstalled, "Example program", null)] // Unknown stays blank instead of a guess.
+    public void InstalledThingsAreExplainedOnlyWhenKnown(ChangeType type, string name, string? expected)
+    {
+        var text = PlainText.Change(type, name);
+        Assert.True(expected is null ? text is null : text?.StartsWith(expected, StringComparison.Ordinal), $"{name}: {text}");
+    }
+
+    [Fact]
+    public void CrashCountsArePluralizedProperly() =>
+        Assert.Equal(["1 kernel crash", "2 kernel crashes", "2 forced power-offs"],
+            [CrashKindText.Count(CrashKind.KernelCrash, 1), CrashKindText.Count(CrashKind.KernelCrash, 2), CrashKindText.Count(CrashKind.ForcedPowerOff, 2)]);
+
+    [Theory]
     [InlineData(17, ProblemUrgency.WorthChecking)]
     [InlineData(18, ProblemUrgency.LookFirst)]
     public void UncorrectedHardwareErrorsAreMoreUrgent(int eventId, ProblemUrgency expected)

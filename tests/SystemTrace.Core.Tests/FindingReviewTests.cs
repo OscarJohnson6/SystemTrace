@@ -8,33 +8,18 @@ public class FindingReviewTests
     private static readonly DateTimeOffset Start = new(2026, 7, 1, 12, 0, 0, TimeSpan.FromHours(-5));
     private static readonly string Device = @"PCI\VEN_8086&DEV_1234&SUBSYS_00000000&REV_F0";
 
-    [Fact]
-    public void UnresolvedFindingIsActive()
+    [Theory]
+    [InlineData(new[] { 0, 10, 20 }, null, FindingState.Active, 0)]
+    [InlineData(new[] { 0, 10, 20 }, 30, FindingState.Resolved, 0)]
+    // The case that matters: the user believed it was fixed (say, by a new PSU), and it happened again.
+    [InlineData(new[] { 0, 10, 20, 40, 41 }, 30, FindingState.Recurred, 2)]
+    public void AFindingIsActiveUntilResolvedAndRecurredWhenItHappensAfterwards(int[] days, int? resolvedOnDay, FindingState expected, int since)
     {
-        var finding = ReviewWhea(days: [0, 10, 20], resolvedOnDay: null);
+        var finding = ReviewWhea(days, resolvedOnDay);
 
-        Assert.Equal(FindingState.Active, finding.State);
-        Assert.Equal(3, finding.Count);
-    }
-
-    [Fact]
-    public void ResolvedFindingWithNothingNewStaysResolved()
-    {
-        var finding = ReviewWhea(days: [0, 10, 20], resolvedOnDay: 30);
-
-        Assert.Equal(FindingState.Resolved, finding.State);
-        Assert.Equal(0, finding.CountSinceResolved);
-    }
-
-    [Fact]
-    public void OccurrenceAfterResolutionMeansRecurred()
-    {
-        // The case that matters: the user believed it was fixed (say, by a new PSU), and it happened again.
-        var finding = ReviewWhea(days: [0, 10, 20, 40, 41], resolvedOnDay: 30);
-
-        Assert.Equal(FindingState.Recurred, finding.State);
-        Assert.Equal(2, finding.CountSinceResolved);
-        Assert.Equal(5, finding.Count);
+        Assert.Equal(expected, finding.State);
+        Assert.Equal(days.Length, finding.Count);
+        Assert.Equal(since, finding.CountSinceResolved);
     }
 
     [Fact]
@@ -91,9 +76,8 @@ public class FindingReviewTests
     [Fact]
     public void ShortIdIsStableAndShort()
     {
-        var id = FindingReview.ShortId("crash:0x1A/0x41792");
+        const string id = "ec988e"; // Written out: people note these down, so a new version must give the same one.
 
-        Assert.Equal(6, id.Length);
         Assert.Equal(id, FindingReview.ShortId("crash:0x1A/0x41792"));
         Assert.NotEqual(id, FindingReview.ShortId("crash:0x133/0x0"));
     }

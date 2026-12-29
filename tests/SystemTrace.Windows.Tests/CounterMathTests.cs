@@ -88,19 +88,9 @@ public class CounterMathTests
 
         Assert.Equal(65, threeD);
         Assert.Equal(80, overall);
-    }
 
-    [Fact]
-    public void GpuUtilizationIsCappedAt100()
-    {
-        var (overall, threeD) = CounterMath.GpuUtilization(new Dictionary<string, double>
-        {
-            ["pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D"] = 70,
-            ["pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D"] = 45,
-        });
-
-        Assert.Equal(100, threeD);
-        Assert.Equal(100, overall);
+        instances["pid_400_luid_0x0_0xD2E6_phys_0_eng_0_engtype_3D"] = 50; // Readings taken moments apart can add up to over 100.
+        Assert.Equal((100, 100), CounterMath.GpuUtilization(instances));
     }
 
     [Theory]

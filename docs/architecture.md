@@ -112,6 +112,7 @@ File: [HistoryStore.cs](../src/SystemTrace.Storage/HistoryStore.cs). Default loc
 
 Each test covers a rule:
 
+- **Desktop** tests run the view models without a window, on a stand-in for the UI thread ([UiThread.cs](../tests/SystemTrace.Desktop.Tests/UiThread.cs)), with made-up sensors and a temporary history.
 - **Core** tests build fake events. The `Restart(...)` helper in [EventAnalyzerTests.cs](../tests/SystemTrace.Core.Tests/EventAnalyzerTests.cs) produces what Windows logs for one crash.
 - **Windows** tests use field values copied from real logs.
 - **Storage** tests use a real SQLite file in a temp folder, deleted afterwards.

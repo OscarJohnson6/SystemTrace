@@ -22,8 +22,8 @@ public static class ReportRedactor
     // Shorter names would match inside ordinary words and corrupt the report.
     private const int MinimumLength = 3;
 
-    // In JSON a line break before a word is written \n, so in \nOscar the "n" isn't part of the name. An even number of
-    // backslashes is a literal backslash instead, as in the path \\nOscar.
+    // In JSON a line break before a word is written \n, so in \nJamie the "n" isn't part of the name. An even number of
+    // backslashes is a literal backslash instead, as in the path \\nJamie.
     private const string UnpairedBackslash = @"(?<!\\)(?:\\\\)*\\";
     private const string AfterEscape = $"(?<={UnpairedBackslash}[bfnrt])";
     private const string NotInsideEscape = $"(?<!{UnpairedBackslash})";
@@ -45,7 +45,7 @@ public static class ReportRedactor
     /// <param name="names">Machine and user names to hide wherever they appear as whole words.</param>
     public static string Redact(string json, IEnumerable<string?> names)
     {
-        // Longest first, so "Oscar-PC" is replaced whole before "Oscar" can match inside it.
+        // Longest first, so "Jamie-PC" is replaced whole before "Jamie" can match inside it.
         var ordered = names
             .Where(n => n is { Length: >= MinimumLength })
             .Select(n => n!.Trim())

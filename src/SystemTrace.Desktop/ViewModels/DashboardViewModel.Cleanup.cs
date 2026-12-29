@@ -69,11 +69,11 @@ public sealed partial class DashboardViewModel
         }
 
         _cleanup = store => store.DeleteAllRecordings();
-        CleanupQuestion = $"Delete all {Recordings.Sessions.Count} recordings? This can't be undone.";
+        CleanupQuestion = $"Delete all {Recordings.Sessions.Count} {(Recordings.Sessions.Count == 1 ? "recording" : "recordings")}? This can't be undone.";
     }
 
     [RelayCommand]
-    private void CancelCleanup() => CleanupQuestion = null;
+    private void CancelCleanup() => (_cleanup, CleanupQuestion) = (null, null);
 
     [RelayCommand]
     private async Task ConfirmCleanupAsync()

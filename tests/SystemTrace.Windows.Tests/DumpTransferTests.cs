@@ -54,6 +54,17 @@ public sealed class DumpTransferTests : IDisposable
         Assert.Empty(Directory.GetFiles(_root.FullName, "*", SearchOption.AllDirectories));
     }
 
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(3, -1)]
+    [InlineData(3, long.MaxValue)]
+    public async Task RefusesImpossibleSizesAndDates(long length, long ticks)
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => ReceiveFrom(pipe => Offer(pipe, "a.dmp", length, ticks)));
+
+        Assert.Empty(Directory.GetFiles(Destination));
+    }
+
     [Fact]
     public async Task ADumpCutOffHalfwayIsNotKept()
     {
@@ -82,12 +93,12 @@ public sealed class DumpTransferTests : IDisposable
     public void TheHelperRefusesAnythingButAGeneratedPipeName(string argument) =>
         Assert.Equal(2, DumpCopier.RunElevatedHelper(argument));
 
-    private static void Offer(Stream pipe, string name, long length)
+    private static void Offer(Stream pipe, string name, long length, long? ticks = null)
     {
         using var writer = new BinaryWriter(pipe, Encoding.UTF8, leaveOpen: true);
         writer.Write(name);
         writer.Write(length);
-        writer.Write(DateTime.UtcNow.Ticks);
+        writer.Write(ticks ?? DateTime.UtcNow.Ticks);
     }
 
     private async Task<int> ReceiveFrom(Action<Stream> sender)

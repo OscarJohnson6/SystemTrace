@@ -92,5 +92,6 @@ public class MetricParsersTests
     {
         Assert.Equal("Disk nvme0n1 active", MetricNames.Describe(MetricNames.DiskActive("nvme0n1")).Label);
         Assert.Equal("ms", MetricNames.Describe(MetricNames.DiskLatency("sda")).Unit);
+        Assert.False(MetricNames.Describe(MetricNames.DiskLatency("sda")).IsPercent);
     }
 }

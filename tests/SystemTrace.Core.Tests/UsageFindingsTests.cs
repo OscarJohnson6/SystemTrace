@@ -42,6 +42,8 @@ public class UsageFindingsTests
         var questions = UsageFindings.HeavyPrograms(Session(150), samples);
 
         Assert.Equal(["game used 96% of your graphics card", "helper used 40% of your processor"], questions.Select(q => q.Title).Order());
+        Assert.Contains("graphics settings", questions.Single(q => q.Title.StartsWith("game", StringComparison.Ordinal)).IfNot[0], StringComparison.Ordinal);
+        Assert.Contains("update it", questions.Single(q => q.Title.StartsWith("helper", StringComparison.Ordinal)).IfNot[0], StringComparison.Ordinal);
         Assert.Empty(UsageFindings.HeavyPrograms(Session(150), samples.Take(5).ToList()));
     }
 

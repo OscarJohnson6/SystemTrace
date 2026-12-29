@@ -26,6 +26,7 @@ public sealed class HistoryStoreTests : IDisposable
             FilePath = @"C:\WINDOWS\Minidump\112426-11703-01.dmp",
             BugCheck = new BugCheck(0x1A, 0x41792, 0xFFFF83811116D1D0, 0x1000000000, 0),
             PowerButtonPressed = true,
+            Change = new SystemChange(ChangeType.DriverInstalled, "IOMap", null, Minor: false),
             Message = "The computer has rebooted from a bugcheck.",
             Data = new Dictionary<string, string> { ["param1"] = "0x0000001a (...)" },
         };
@@ -369,22 +370,6 @@ public sealed class HistoryStoreTests : IDisposable
         var loaded = store.GetProcessSamples(Time, Time.AddHours(31));
         Assert.Equal(2, loaded.Count);
         Assert.Equal(usage, loaded[0].Processes[0]);
-    }
-
-    [Fact]
-    public void ChangeRoundTrips()
-    {
-        var change = new DiagnosticEvent("Service Control Manager", "System", 7045, Time, EventSeverity.Information, EventKind.SystemChange)
-        {
-            RecordId = 7,
-            Subject = "IOMap",
-            Change = new SystemChange(ChangeType.DriverInstalled, "IOMap", null, Minor: false),
-        };
-
-        using var store = HistoryStore.Open(DatabasePath);
-        store.ImportEvents([change]);
-
-        Assert.Equal(change.Change, Assert.Single(store.GetEvents()).Change);
     }
 
     [Fact]

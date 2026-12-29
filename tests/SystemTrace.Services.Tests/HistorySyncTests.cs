@@ -71,6 +71,23 @@ public sealed class HistorySyncTests : IDisposable
         Assert.Empty(store.GetLogCoverage());
     }
 
+    [Fact]
+    public async Task EverythingIsCollectedAgainUntilAllLogsWereRead()
+    {
+        using var store = Open();
+        store.ImportEvents([Event(Now.AddDays(-1))]);
+        var failing = new FakeProvider(new EventSourceResult(LogCoverage.CrashLog, EventSourceStatus.AccessDenied, 0, "x"));
+        await HistorySync.SyncAsync(store, failing, default);
+
+        // The next try must ask for everything again, not only for what's new since then.
+        var working = new FakeProvider(new EventSourceResult(LogCoverage.CrashLog, EventSourceStatus.Read, 0, null));
+        await HistorySync.SyncAsync(store, working, default);
+        Assert.Null(working.AskedSince);
+
+        await HistorySync.SyncAsync(store, working, default);
+        Assert.NotNull(working.AskedSince);
+    }
+
     private HistoryStore Open() => HistoryStore.Open(Path.Combine(_folder, "history.db"));
 
     private static Task<(int Added, IReadOnlyList<EventSourceResult> Sources)> Sync(HistoryStore store, DateTimeOffset? oldest) =>

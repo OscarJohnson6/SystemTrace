@@ -23,7 +23,7 @@ public class TimelineTests
         var from = At(2026, 11, 17, 19, 0);
         var to = At(2026, 11, 24, 19, 0);
 
-        var buckets = Timeline.Build([(At(2026, 11, 20, 8, 0), "Kernel crash")], from, to, TimelineGranularity.Day);
+        var buckets = Timeline.Build([(At(2026, 11, 20, 8, 0), "Kernel crash"), (At(2026, 1, 1, 0, 0), "too old")], from, to, TimelineGranularity.Day);
 
         Assert.Equal(8, buckets.Count);
         Assert.Equal(At(2026, 11, 17, 0, 0), buckets[0].Start);
@@ -83,18 +83,6 @@ public class TimelineTests
 
         Assert.Equal([At(2026, 9, 1, 0, 0), At(2026, 10, 1, 0, 0), At(2026, 11, 1, 0, 0)], buckets.Select(b => b.Start));
         Assert.Equal([0, 1, 1], buckets.Select(b => b.Total));
-    }
-
-    [Fact]
-    public void ItemsOutsideTheRangeAreIgnored()
-    {
-        var buckets = Timeline.Build(
-            [(At(2026, 1, 1, 0, 0), "old")],
-            At(2026, 11, 20, 0, 0),
-            At(2026, 11, 24, 0, 0),
-            TimelineGranularity.Day);
-
-        Assert.All(buckets, b => Assert.Equal(0, b.Total));
     }
 
     private static DateTimeOffset At(int year, int month, int day, int hour, int minute) =>

@@ -75,6 +75,23 @@ public sealed class RecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task ProgramsAreSavedAlongsideTheSamples()
+    {
+        var statuses = new StatusLog();
+        var recorder = new Recorder(
+            DatabasePath, () => new FakeSource(), statuses, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(60), () => new FakeProcesses(), TimeSpan.FromMilliseconds(40));
+
+        recorder.Start();
+        await WaitUntilAsync(() => statuses.LastOrNull?.SampleCount > 8);
+        await recorder.StopAsync();
+
+        using var store = HistoryStore.Open(DatabasePath);
+        var saved = store.GetProcessSamples(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+        Assert.NotEmpty(saved);
+        Assert.All(saved, s => Assert.Equal("game", Assert.Single(s.Processes).Name));
+    }
+
+    [Fact]
     public async Task AFailingSourceStopsRecordingAndReportsWhy()
     {
         var statuses = new StatusLog();
@@ -118,6 +135,22 @@ public sealed class RecorderTests : IDisposable
         while (!condition() && waited.Elapsed < TimeSpan.FromSeconds(20))
         {
             await Task.Delay(20);
+        }
+    }
+
+    private sealed class FakeProcesses : IProcessSource
+    {
+        private bool _started;
+
+        public IReadOnlyList<ProcessUsage>? Sample()
+        {
+            var first = !_started;
+            _started = true;
+            return first ? null : [new ProcessUsage("game", 1, 50, 1024, null)];
+        }
+
+        public void Dispose()
+        {
         }
     }
 

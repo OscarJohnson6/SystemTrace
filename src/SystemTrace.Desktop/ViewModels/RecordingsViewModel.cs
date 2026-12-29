@@ -44,20 +44,16 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
 {
     private readonly string historyPath;
 
-    public RecordingsViewModel(string historyPath)
+    /// <param name="createRecorder">Tests pass one with made-up sensors; null records this PC, where that's supported.</param>
+    public RecordingsViewModel(string historyPath, Func<IProgress<RecorderStatus>, Recorder?>? createRecorder = null)
     {
         this.historyPath = historyPath;
 
         // Progress<T> captures the UI thread here, so the recorder's reports (made on its background
         // thread) arrive on the UI thread, where bound properties can be updated.
-        if (PlatformServices.CreateMetricSource() is { } probe)
+        _recorder = (createRecorder ?? RecorderForThisPc)(new Progress<RecorderStatus>(ShowRecorderStatus));
+        if (_recorder is not null)
         {
-            probe.Dispose();
-            _recorder = new Recorder(
-                historyPath,
-                () => PlatformServices.CreateMetricSource()!,
-                new Progress<RecorderStatus>(ShowRecorderStatus),
-                createProcessSource: PlatformServices.CreateProcessSource);
             CanRecord = true;
             RecordingStatus = "Not recording. Records CPU, memory, disk and GPU load every second, so the minutes "
                 + "before a crash or freeze can be examined afterwards. Recordings are kept until you delete them.";
@@ -66,6 +62,17 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         {
             RecordingStatus = "Live recording is not implemented on this platform yet.";
         }
+    }
+
+    private Recorder? RecorderForThisPc(IProgress<RecorderStatus> progress)
+    {
+        if (PlatformServices.CreateMetricSource() is not { } probe)
+        {
+            return null;
+        }
+
+        probe.Dispose();
+        return new Recorder(historyPath, () => PlatformServices.CreateMetricSource()!, progress, createProcessSource: PlatformServices.CreateProcessSource);
     }
 
     // ---- Live recording ----
@@ -128,8 +135,8 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         {
             var stopped = status.StoppedAt ?? DateTimeOffset.Now;
             RecordingStatus = (status.Error is null ? "Stopped." : $"Stopped because of an error: {status.Error}")
-                + $" Recording #{status.SessionId} has {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
-                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {DisplayPath.Shorten(status.DatabasePath)}.";
+                + (status.SessionId is null ? string.Empty : $" Recording #{status.SessionId} has {status.SampleCount} samples from {started.LocalDateTime:HH:mm:ss} to {stopped.LocalDateTime:HH:mm:ss}"
+                + $" ({Duration(stopped - started)}); {status.VerifiedSaved} verified in {DisplayPath.Shorten(status.DatabasePath)}.");
         }
     }
 
@@ -332,7 +339,9 @@ public sealed partial class RecordingsViewModel : ObservableObject, IExportSourc
         Heading = $"Recording #{session.Id}, {Format(session.StartedAt)}";
         Subheading = session.Id == _runningId
             ? LiveInterval is null
-                ? "Recording now. The graphs appear when it stops; turn on auto refresh in Settings to watch them live."
+                ? samples.Count > 0
+                    ? $"Recording now: the first {samples.Count} samples. The rest appears when it stops; turn on auto refresh in Settings to watch it live."
+                    : "Recording now. The graphs appear when it stops; turn on auto refresh in Settings to watch them live."
                 : "Recording now. The graphs appear with the first samples."
             : samples.Count == 0
             ? session.SampleCount == 0

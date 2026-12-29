@@ -9,6 +9,8 @@ public class WmiValuesTests
     [InlineData("32.0.15.6094", "560.94")]
     [InlineData("31.0.15.0017", "500.17")]
     [InlineData("not.a.version", null)]
+    [InlineData("32.0.1x.6094", null)]
+    [InlineData("32.0.15.60x4", null)]
     [InlineData(null, null)]
     public void NvidiaVersionIsTheLastFiveDigits(string? windowsVersion, string? expected)
     {

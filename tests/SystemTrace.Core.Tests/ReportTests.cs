@@ -70,9 +70,9 @@ public class ReportTests
     [Fact]
     public void RedactorReplacesNamesInsideEscapedPaths()
     {
-        const string json = """{"path":"C:\\Users\\Oscar\\AppData\\x.dmp","machine":"DESKTOP-ABC1234"}""";
+        const string json = """{"path":"C:\\Users\\Jamie\\AppData\\x.dmp","machine":"DESKTOP-ABC1234"}""";
 
-        var redacted = ReportRedactor.Redact(json, ["oscar", "DESKTOP-ABC1234"]);
+        var redacted = ReportRedactor.Redact(json, ["jamie", "DESKTOP-ABC1234"]);
 
         Assert.Equal("""{"path":"C:\\Users\\[redacted]\\AppData\\x.dmp","machine":"[redacted]"}""", redacted);
     }
@@ -80,14 +80,14 @@ public class ReportTests
     [Fact]
     public void RedactorLeavesNamesThatArePartOfOtherWords()
     {
-        Assert.Equal("Oscarson and [redacted]", ReportRedactor.Redact("Oscarson and Oscar", ["Oscar"]));
+        Assert.Equal("Jamieson and [redacted]", ReportRedactor.Redact("Jamieson and Jamie", ["Jamie"]));
     }
 
     [Fact]
     public void RedactorFindsNamesAfterJsonEscapesButNotInsideFolderNames()
     {
-        Assert.Equal(@"User:\n[redacted]", ReportRedactor.Redact(@"User:\nOscar", ["Oscar"]));
-        Assert.Equal(@"C:\\nOscar", ReportRedactor.Redact(@"C:\\nOscar", ["Oscar"]));
+        Assert.Equal(@"User:\n[redacted]", ReportRedactor.Redact(@"User:\nJamie", ["Jamie"]));
+        Assert.Equal(@"C:\\nJamie", ReportRedactor.Redact(@"C:\\nJamie", ["Jamie"]));
     }
 
     [Theory]

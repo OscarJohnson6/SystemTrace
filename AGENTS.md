@@ -32,6 +32,7 @@ dotnet test                                                            # every t
    and hands them over a pipe. Don't add writing, or input it acts on, to that helper.
 5. **Tests don't assume rights.** Lab containers run as an ordinary user with no capabilities and check that from inside.
    A check must fail when the thing it tests is broken: try it once before trusting it.
+   The window's own logic (saved choices, live graphs) is tested in `SystemTrace.Desktop.Tests`, without opening a window.
 6. **Every export goes through `ExportFile`**, and what counts as personal is one list,
    `ReportRedactor`. Add a rule there, not in an exporter.
 7. **Migrations are only ever added**, at the end of the list in `HistoryStore`. Never edit an old one.
